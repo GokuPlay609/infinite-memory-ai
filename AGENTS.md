@@ -38,6 +38,7 @@ Build a production-grade AI CLI called "Infinite Memory AI" with:
 3. **Streaming chat requires ref for content** - Used `useRef` for accumulating streamed content
 4. **HuggingFace transformers work in Bun** - Using `Xenova/paraphrase-MiniLM-L3-v2` for local embeddings
 5. **Tool system uses OpenAI function calling format** - Compatible with Groq's API
+6. **Tool schema arrays must use type: 'array'** - Not createObjectSchema for array parameters
 
 ### Accomplished
 
@@ -53,16 +54,18 @@ Build a production-grade AI CLI called "Infinite Memory AI" with:
 - [x] All core tests passing (11 tests)
 - [x] All tools tests passing (6 registered tools, 3 executed successfully)
 - [x] Tools system committed and pushed to GitHub
+- [x] Tools integrated with ConversationEngine
+- [x] End-to-end tool usage tested and working
 
 ### In Progress
 
-- [ ] Integrate tools with conversation engine
-- [ ] Test end-to-end with actual tool use in chat
+- [ ] Update README with tools documentation
+- [ ] Add more tool providers (web tools, system tools)
 
 ### Remaining
 
-- [ ] Update README with tools documentation
-- [ ] Add more tool providers (web tools, system tools)
+- [ ] Web tools provider (search, fetch)
+- [ ] System tools provider (shell, clipboard)
 
 ### Relevant Files / Directories
 
@@ -92,6 +95,7 @@ Build a production-grade AI CLI called "Infinite Memory AI" with:
 **Tests:**
 - `src/test-core.ts` - Core functionality test
 - `src/test-tools.ts` - Tools system test
+- `src/test-integration.ts` - End-to-end integration test
 
 **Config:**
 - `package.json` - Uses Bun, author is GokuPlay609
@@ -100,10 +104,9 @@ Build a production-grade AI CLI called "Infinite Memory AI" with:
 
 ### Next Steps
 
-1. **Integrate ToolEnabledLLM with ConversationEngine** - Wire up tools to actual chat
+1. **Update README** with tools documentation
 2. **Add more tool providers**: Web tools (search, fetch), System tools (shell, clipboard)
-3. **Update README** with tools documentation
-4. **Test end-to-end** with AI actually using tools in conversation
+3. **Test CLI with tools** - Run `bun run dev` and test tool usage interactively
 
 ---
 
