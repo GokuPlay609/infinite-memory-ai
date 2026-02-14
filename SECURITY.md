@@ -18,7 +18,7 @@ We take security vulnerabilities seriously. If you discover a security vulnerabi
 Instead, please report them via:
 
 1. **GitHub Security Advisories** (Preferred)
-   - Go to the [Security tab](https://github.com/bhavya/infinite-memory-ai/security) of the repository
+   - Go to the [Security tab](https://github.com/GokuPlay609/infinite-memory-ai/security) of the repository
    - Click "Report a vulnerability"
    - Fill out the form with details
 

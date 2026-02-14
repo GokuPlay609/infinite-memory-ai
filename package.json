@@ -2,7 +2,7 @@
   "name": "infinite-memory-ai",
   "version": "1.0.0",
   "description": "Production-grade AI CLI with infinite memory, personality adaptation, and proactive behavior",
-  "author": "Bhavya",
+  "author": "GokuPlay609",
   "license": "MIT",
   "type": "module",
   "main": "dist/index.js",
@@ -13,7 +13,7 @@
     "dev": "bun run src/index.ts",
     "build": "bun build src/index.ts --outdir dist --target bun",
     "start": "bun run dist/index.js",
-    "test": "bun test tests/",
+    "test": "bun run src/test-core.ts",
     "test:comprehensive": "tsx tests/comprehensive.test.ts",
     "test:stress": "tsx tests/stress.test.ts",
     "test:integration": "tsx tests/integration.test.ts",
@@ -23,7 +23,6 @@
   "dependencies": {
     "ink": "^5.0.1",
     "react": "^18.3.1",
-    "better-sqlite3": "^11.3.0",
     "groq-sdk": "^0.7.0",
     "@huggingface/transformers": "^3.2.0",
     "uuid": "^10.0.0",
@@ -35,7 +34,6 @@
     "date-fns": "^3.6.0"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.11",
     "@types/react": "^18.3.5",
     "@types/uuid": "^10.0.0",
     "@types/bun": "latest",

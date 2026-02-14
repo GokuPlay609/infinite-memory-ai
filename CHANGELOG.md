@@ -79,4 +79,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-For older versions, see the [GitHub Releases](https://github.com/bhavya/infinite-memory-ai/releases) page.
+For older versions, see the [GitHub Releases](https://github.com/GokuPlay609/infinite-memory-ai/releases) page.

@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue.svg)](https://www.typescriptlang.org/)
 [![Bun](https://img.shields.io/badge/Bun-Compatible-black.svg)](https://bun.sh/)
-[![Tests](https://img.shields.io/badge/Tests-69%20passed-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-11%20passed-brightgreen.svg)](#testing)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 A production-grade AI CLI with **truly infinite memory** capabilities. Every conversation, every word, every context is permanently stored, indexed, and retrievable. The system auto-adapts personality and exhibits proactive behavior.
@@ -41,14 +41,14 @@ A production-grade AI CLI with **truly infinite memory** capabilities. Every con
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Node.js >= 18 or Bun >= 1.0
+- Bun >= 1.0
 - A Groq API key ([get free key](https://console.groq.com/keys))
 
 ### Installation
 
 ```bash
 # Clone the repository
-git clone https://github.com/bhavya/infinite-memory-ai.git
+git clone https://github.com/GokuPlay609/infinite-memory-ai.git
 cd infinite-memory-ai
 
 # Install dependencies
@@ -59,15 +59,6 @@ export GROQ_API_KEY=your_api_key_here
 
 # Run the CLI
 bun run dev
-```
-
-### Alternative: Using npm
-
-```bash
-npm install
-npm run build
-export GROQ_API_KEY=your_api_key_here
-npm run start
 ```
 
 ## 📖 Usage
@@ -189,26 +180,22 @@ infinite-memory-ai/
 │   ├── storage/       # Database layer
 │   ├── utils/         # Utilities
 │   └── types/         # TypeScript types
-├── tests/             # Test files (69 tests)
+├── tests/             # Test files
 ├── data/              # User data (git-ignored)
 └── dist/              # Build output
 ```
 
 ## 🧪 Testing
 
-| Test Suite | Tests | Status |
-|------------|-------|--------|
-| Comprehensive | 45 | ✅ 100% Pass |
-| Stress Tests | 24 | ✅ 100% Pass |
-
 ```bash
-# Run all tests
-bun test
+# Run core functionality test
+bun run src/test-core.ts
 
-# Run specific test suites
-npm run test:comprehensive
-npm run test:stress
-npm run test:integration
+# Run comprehensive tests
+bunx tsx tests/comprehensive.test.ts
+
+# Run stress tests
+bunx tsx tests/stress.test.ts
 ```
 
 ## 🔒 Privacy & Security
@@ -240,7 +227,7 @@ bun run dev
 bun run typecheck
 
 # Run tests
-bun test
+bun run src/test-core.ts
 ```
 
 ## 📝 License
@@ -252,16 +239,16 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - [Groq](https://groq.com/) for fast LLM inference
 - [Hugging Face Transformers.js](https://huggingface.co/docs/transformers.js) for local embeddings
 - [Ink](https://github.com/vadimdemedes/ink) for the terminal UI framework
-- [Better SQLite3](https://github.com/WiseLibs/better-sqlite3) for the database
+- [Bun](https://bun.sh/) for the fast JavaScript runtime
 
 ## 📊 Stats
 
-![GitHub stars](https://img.shields.io/github/stars/bhavya/infinite-memory-ai?style=social)
-![GitHub forks](https://img.shields.io/github/forks/bhavya/infinite-memory-ai?style=social)
-![GitHub issues](https://img.shields.io/github/issues/bhavya/infinite-memory-ai)
+![GitHub stars](https://img.shields.io/github/stars/GokuPlay609/infinite-memory-ai?style=social)
+![GitHub forks](https://img.shields.io/github/forks/GokuPlay609/infinite-memory-ai?style=social)
+![GitHub issues](https://img.shields.io/github/issues/GokuPlay609/infinite-memory-ai)
 
 ---
 
 <p align="center">
-  Made with ❤️ by <a href="https://github.com/bhavya">Bhavya</a>
+  Made with ❤️ by <a href="https://github.com/GokuPlay609">GokuPlay609</a>
 </p>
