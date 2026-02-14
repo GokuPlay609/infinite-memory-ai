@@ -39,6 +39,7 @@ Build a production-grade AI CLI called "Infinite Memory AI" with:
 4. **HuggingFace transformers work in Bun** - Using `Xenova/paraphrase-MiniLM-L3-v2` for local embeddings
 5. **Tool system uses OpenAI function calling format** - Compatible with Groq's API
 6. **Tool schema arrays must use type: 'array'** - Not createObjectSchema for array parameters
+7. **Permission system modes** - strict (confirm all), permissive (auto-approve safe), full (no restrictions)
 
 ### Accomplished
 
@@ -56,6 +57,9 @@ Build a production-grade AI CLI called "Infinite Memory AI" with:
 - [x] Tools system committed and pushed to GitHub
 - [x] Tools integrated with ConversationEngine
 - [x] End-to-end tool usage tested and working
+- [x] Comprehensive permission system with user confirmation
+- [x] Path-based access control for file operations
+- [x] Security levels: safe, moderate, dangerous
 
 ### In Progress
 
@@ -81,15 +85,17 @@ Build a production-grade AI CLI called "Infinite Memory AI" with:
 - `src/cli/app.tsx` - Main CLI React component
 
 **Tools System:**
-- `src/tools/types.ts` - Tool interfaces
+- `src/tools/types.ts` - Tool interfaces and permission types
 - `src/tools/json-schema.ts` - JSON Schema helpers
 - `src/tools/registry.ts` - Tool registration and discovery
 - `src/tools/executor.ts` - Tool execution with permissions, caching, timeouts
 - `src/tools/manager.ts` - High-level tool manager
 - `src/tools/validator.ts` - Parameter validation
 - `src/tools/tool-llm.ts` - LLM integration for tool calling
+- `src/tools/permission-manager.ts` - Permission system with modes and grants
 - `src/tools/providers/memory-tools.ts` - Memory tools
 - `src/tools/providers/file-tools.ts` - File tools
+- `src/cli/PermissionPrompt.tsx` - Interactive permission prompts
 - `docs/TOOLS_ARCHITECTURE.md` - Tools system documentation
 
 **Tests:**
