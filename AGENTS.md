@@ -110,9 +110,9 @@ Build a production-grade AI CLI called "Infinite Memory AI" with:
 
 ### Next Steps
 
-1. **Update README** with tools documentation
-2. **Add more tool providers**: Web tools (search, fetch), System tools (shell, clipboard)
-3. **Test CLI with tools** - Run `bun run dev` and test tool usage interactively
+1. **Test CLI with tools** - Run `bun run dev` and test file creation/deletion with permission prompts
+2. **Update README** with tools and permission documentation
+3. **Add more tool providers**: Web tools (search, fetch), System tools (shell, clipboard)
 
 ---
 
