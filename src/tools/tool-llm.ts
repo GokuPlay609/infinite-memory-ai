@@ -1,6 +1,7 @@
 import type { ToolCall, ToolCallResult, ToolContext } from './types';
 import { ToolManager } from './manager';
 import { logger } from '../utils/logger';
+import { generateId } from '../utils/crypto';
 
 export interface ToolEnabledOptions {
   temperature?: number;
@@ -104,19 +105,29 @@ export class ToolEnabledLLM {
       logger.debug(`Executing ${assistantMessage.toolCalls.length} tool calls (round ${rounds})`);
 
       for (const toolCall of assistantMessage.toolCalls) {
-        const parsedCall: ToolCall = {
-          id: toolCall.id,
-          name: toolCall.function.name,
-          arguments: JSON.parse(toolCall.function.arguments),
-        };
+        try {
+          const parsedCall: ToolCall = {
+            id: toolCall.id || generateId(),
+            name: toolCall.function.name,
+            arguments: typeof toolCall.function.arguments === 'string' 
+              ? JSON.parse(toolCall.function.arguments) 
+              : toolCall.function.arguments,
+          };
 
-        const result = await this.toolManager.executeToolCall(parsedCall, this.context);
-        allToolCalls.push(result);
+          const result = await this.toolManager.executeToolCall(parsedCall, this.context);
+          allToolCalls.push(result);
 
-        currentMessages.push({
-          role: 'user' as const,
-          content: `Tool result for ${toolCall.function.name}:\n${this.toolManager.formatResultForLLM(result)}`,
-        });
+          currentMessages.push({
+            role: 'user' as const,
+            content: `Tool result for ${toolCall.function.name}:\n${this.toolManager.formatResultForLLM(result)}`,
+          });
+        } catch (error) {
+          logger.error(`Failed to execute tool ${toolCall.function.name}:`, error);
+          currentMessages.push({
+            role: 'user' as const,
+            content: `Tool execution failed for ${toolCall.function.name}: ${error instanceof Error ? error.message : 'Unknown error'}. Please try again with correct parameters.`,
+          });
+        }
       }
     }
 
@@ -162,36 +173,45 @@ export class ToolEnabledLLM {
     const client = new Groq({ apiKey: this.apiKey });
 
     if (tools.length > 0) {
-      const response = await client.chat.completions.create({
-        model: this.model,
-        messages: messages,
-        temperature,
-        max_tokens: maxTokens,
-        tools,
-        tool_choice: toolChoice,
-      });
+      try {
+        const response = await client.chat.completions.create({
+          model: this.model,
+          messages: messages,
+          temperature,
+          max_tokens: maxTokens,
+          tools,
+          tool_choice: toolChoice,
+        });
 
-      const choice = response.choices[0];
-      const message = choice?.message;
+        const choice = response.choices[0];
+        const message = choice?.message;
 
-      const toolCalls = message?.tool_calls?.map(tc => ({
-        id: tc.id,
-        function: {
-          name: tc.function.name,
-          arguments: tc.function.arguments,
-        },
-      }));
+        const toolCalls = message?.tool_calls?.map(tc => ({
+          id: tc.id || generateId(),
+          function: {
+            name: tc.function.name,
+            arguments: tc.function.arguments,
+          },
+        }));
 
-      return {
-        content: message?.content || '',
-        tokensUsed: response.usage?.total_tokens || 0,
-        finishReason: choice?.finish_reason || 'stop',
-        model: response.model,
-        message: {
+        return {
           content: message?.content || '',
-          toolCalls,
-        },
-      };
+          tokensUsed: response.usage?.total_tokens || 0,
+          finishReason: choice?.finish_reason || 'stop',
+          model: response.model,
+          message: {
+            content: message?.content || '',
+            toolCalls,
+          },
+        };
+      } catch (error: unknown) {
+        const groqError = error as { status?: number; error?: { message?: string } };
+        if (groqError.status === 400 && groqError.error?.message?.includes('tool_use_failed')) {
+          logger.warn('Tool call validation failed, falling back to text response');
+          return this.callGroq(messages, [], 'none', temperature, maxTokens);
+        }
+        throw error;
+      }
     } else {
       const response = await client.chat.completions.create({
         model: this.model,

@@ -4,6 +4,7 @@ import { PersonalityEngine } from './personality/personality-engine';
 import { ProactiveEngine } from './proactive/proactive-engine';
 import { ConversationEngine } from './core/conversation-engine';
 import { ToolManager } from './tools/manager';
+import type { PermissionRequest, PermissionResponse } from './tools/types';
 import { logger } from './utils/logger';
 import { join } from 'path';
 import { rmSync } from 'fs';
@@ -86,8 +87,18 @@ async function testIntegration() {
     console.log('   ✅ Conversation Engine created\n');
 
     console.log('6. Creating Tool Manager...');
-    const toolManager = new ToolManager();
+    const toolManager = new ToolManager({
+      permissionMode: 'permissive',
+      autoApproveSafe: true,
+      autoApproveRead: true,
+    });
     toolManager.setMemoryManager(memoryManager);
+    
+    const autoApproveCallback = async (request: PermissionRequest): Promise<PermissionResponse> => {
+      return { granted: true, permissions: request.permissions, scope: 'session' };
+    };
+    toolManager.setPermissionPrompt(autoApproveCallback);
+    
     console.log('   ✅ Tool Manager created with', toolManager.getStats().registeredTools, 'tools\n');
 
     console.log('7. Integrating tools with Conversation Engine...');
