@@ -1,5 +1,6 @@
-import type { Tool, ToolContext, ToolResult, ToolCall, ToolCallResult, ToolExecutionLog, PermissionRequest, PermissionResponse } from './types';
+import type { Tool, ToolContext, ToolResult, ToolCall, ToolCallResult, ToolExecutionLog, PermissionRequest, PermissionResponse, PermissionLevel } from './types';
 import { ToolRegistry, getToolRegistry } from './registry';
+import { PermissionManager, formatPermissionRequest } from './permission-manager';
 import { validateToolParams } from './validator';
 import { generateId } from '../utils/crypto';
 import { logger } from '../utils/logger';
@@ -17,7 +18,7 @@ const DEFAULT_CONFIG: ExecutorConfig = {
   defaultTimeout: 30000,
   maxConcurrent: 5,
   enableCache: true,
-  cacheTTL: 300000, // 5 minutes
+  cacheTTL: 300000,
   requirePermissions: true,
   logExecutions: true,
 };
@@ -27,19 +28,30 @@ export type PermissionCallback = (request: PermissionRequest) => Promise<Permiss
 export class ToolExecutor {
   private registry: ToolRegistry;
   private config: ExecutorConfig;
+  private permissionManager: PermissionManager;
   private permissionCallback?: PermissionCallback;
   private executionLogs: ToolExecutionLog[] = [];
   private cache: Map<string, { result: ToolResult; expires: number }> = new Map();
   private activeExecutions: number = 0;
   private pendingQueue: Array<() => void> = [];
 
-  constructor(registry?: ToolRegistry, config?: Partial<ExecutorConfig>) {
+  constructor(
+    registry?: ToolRegistry, 
+    config?: Partial<ExecutorConfig>,
+    permissionManager?: PermissionManager
+  ) {
     this.registry = registry || getToolRegistry();
     this.config = { ...DEFAULT_CONFIG, ...config };
+    this.permissionManager = permissionManager || new PermissionManager();
   }
 
   setPermissionCallback(callback: PermissionCallback): void {
     this.permissionCallback = callback;
+    this.permissionManager.setPromptCallback(callback);
+  }
+
+  getPermissionManager(): PermissionManager {
+    return this.permissionManager;
   }
 
   async execute(
@@ -48,7 +60,6 @@ export class ToolExecutor {
   ): Promise<ToolCallResult> {
     const startTime = Date.now();
     
-    // Get tool
     const tool = this.registry.get(toolCall.name);
     if (!tool) {
       return this.createErrorResult(
@@ -58,7 +69,6 @@ export class ToolExecutor {
       );
     }
 
-    // Validate parameters
     const validation = validateToolParams(tool, toolCall.arguments);
     if (!validation.valid) {
       return this.createErrorResult(
@@ -68,23 +78,27 @@ export class ToolExecutor {
       );
     }
 
-    // Check permissions
+    const resource = this.extractResource(toolCall.arguments);
+
     if (this.config.requirePermissions && tool.permissions?.length) {
-      const hasAllPermissions = tool.permissions.every(p => context.permissions.has(p));
-      
-      if (!hasAllPermissions) {
-        const granted = await this.requestPermission(tool, toolCall.arguments, context);
-        if (!granted) {
-          return this.createErrorResult(
-            toolCall,
-            { success: false, error: 'Permission denied' },
-            startTime
-          );
-        }
+      const level: PermissionLevel = tool.permissionLevel || 'moderate';
+      const check = await this.permissionManager.checkPermission(
+        tool.name,
+        tool.permissions,
+        level,
+        resource
+      );
+
+      if (!check.granted) {
+        logger.warn(`Permission denied for ${tool.name}: ${check.reason}`);
+        return this.createErrorResult(
+          toolCall,
+          { success: false, error: `Permission denied: ${check.reason}` },
+          startTime
+        );
       }
     }
 
-    // Check cache
     if (this.config.enableCache && tool.cacheable) {
       const cacheKey = this.getCacheKey(tool.name, toolCall.arguments);
       const cached = this.cache.get(cacheKey);
@@ -94,10 +108,8 @@ export class ToolExecutor {
       }
     }
 
-    // Wait for execution slot
     await this.waitForSlot();
 
-    // Execute with timeout
     const timeout = tool.timeout || this.config.defaultTimeout;
     
     try {
@@ -110,7 +122,6 @@ export class ToolExecutor {
         timeout
       );
 
-      // Cache result if successful and cacheable
       if (this.config.enableCache && tool.cacheable && result.success) {
         const cacheKey = this.getCacheKey(tool.name, toolCall.arguments);
         this.cache.set(cacheKey, {
@@ -119,7 +130,6 @@ export class ToolExecutor {
         });
       }
 
-      // Log execution
       if (this.config.logExecutions) {
         this.logExecution(tool, toolCall.arguments, result, context, Date.now() - startTime);
       }
@@ -145,6 +155,14 @@ export class ToolExecutor {
       results.push(await this.execute(call, context));
     }
     return results;
+  }
+
+  private extractResource(params: Record<string, unknown>): string | undefined {
+    if (typeof params.path === 'string') return params.path;
+    if (typeof params.file === 'string') return params.file;
+    if (typeof params.directory === 'string') return params.directory;
+    if (typeof params.url === 'string') return params.url;
+    return undefined;
   }
 
   private async executeWithTimeout(
@@ -190,30 +208,6 @@ export class ToolExecutor {
     if (this.pendingQueue.length > 0 && this.activeExecutions < this.config.maxConcurrent) {
       const next = this.pendingQueue.shift();
       if (next) next();
-    }
-  }
-
-  private async requestPermission(
-    tool: Tool,
-    params: Record<string, unknown>,
-    context: ToolContext
-  ): Promise<boolean> {
-    if (!this.permissionCallback) {
-      return false;
-    }
-
-    const request: PermissionRequest = {
-      tool: tool.name,
-      permissions: tool.permissions || [],
-      reason: tool.description,
-      context: JSON.stringify(params),
-    };
-
-    try {
-      const response = await this.permissionCallback(request);
-      return response.granted;
-    } catch {
-      return false;
     }
   }
 
@@ -283,13 +277,11 @@ export class ToolExecutor {
       },
       timestamp: new Date(),
       duration,
-      permissionGranted: !tool.permissions?.length || 
-        tool.permissions.every(p => context.permissions.has(p)),
+      permissionGranted: !tool.permissions?.length || result.success,
     };
 
     this.executionLogs.push(log);
 
-    // Keep only last 1000 logs
     if (this.executionLogs.length > 1000) {
       this.executionLogs = this.executionLogs.slice(-1000);
     }

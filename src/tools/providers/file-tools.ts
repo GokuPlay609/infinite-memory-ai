@@ -1,18 +1,12 @@
 import type { Tool, ToolProvider, ToolContext, ToolResult } from '../types';
-import { createObjectSchema, createStringSchema, createNumberSchema, createBooleanSchema, createArraySchema } from '../json-schema';
+import { createObjectSchema, createStringSchema, createBooleanSchema } from '../json-schema';
 import { readFile, writeFile, access, readdir, stat, mkdir, unlink } from 'fs/promises';
-import { join, resolve, dirname, basename, extname } from 'path';
+import { join, resolve, dirname, basename, extname, relative, isAbsolute } from 'path';
 import { constants } from 'fs';
 
 export class FileToolsProvider implements ToolProvider {
   name = 'file';
   description = 'Tools for file system operations';
-
-  private allowedPaths: Set<string>;
-
-  constructor(allowedPaths: string[] = []) {
-    this.allowedPaths = new Set(allowedPaths.map(p => resolve(p)));
-  }
 
   getTools(): Tool[] {
     return [
@@ -25,13 +19,30 @@ export class FileToolsProvider implements ToolProvider {
     ];
   }
 
-  private isPathAllowed(path: string): boolean {
-    if (this.allowedPaths.size === 0) return true;
-    
-    const resolved = resolve(path);
-    for (const allowed of this.allowedPaths) {
-      if (resolved.startsWith(allowed)) return true;
+  private isPathAllowed(path: string, context: ToolContext): boolean {
+    if (context.permissionMode === 'full') {
+      return true;
     }
+
+    const resolved = isAbsolute(path) ? path : resolve(context.workingDirectory, path);
+
+    for (const allowed of context.allowedPaths) {
+      const allowedPath = allowed.path;
+      
+      if (allowed.recursive) {
+        const rel = relative(allowedPath, resolved);
+        if (!rel.startsWith('..') && !isAbsolute(rel)) {
+          return true;
+        }
+      } else if (allowedPath === resolved) {
+        return true;
+      }
+    }
+
+    if (resolved.startsWith(context.workingDirectory)) {
+      return true;
+    }
+
     return false;
   }
 
@@ -53,10 +64,10 @@ export class FileToolsProvider implements ToolProvider {
       execute: async (params, context) => {
         const { path, encoding = 'utf-8' } = params as { path: string; encoding?: BufferEncoding };
         
-        const fullPath = resolve(context.workingDirectory, path);
+        const fullPath = isAbsolute(path) ? path : resolve(context.workingDirectory, path);
         
-        if (!this.isPathAllowed(fullPath)) {
-          return { success: false, error: 'Path not allowed' };
+        if (!this.isPathAllowed(fullPath, context)) {
+          return { success: false, error: `Path not allowed: ${fullPath}` };
         }
         
         try {
@@ -83,7 +94,7 @@ export class FileToolsProvider implements ToolProvider {
   private createWriteTool(): Tool {
     return {
       name: 'file_write',
-      description: 'Write content to a file. Creates the file if it does not exist, overwrites if it does.',
+      description: 'Write content to a file. Creates the file if it does not exist, overwrites if it does. Use this to create new files or modify existing ones.',
       parameters: createObjectSchema(
         'Write parameters',
         {
@@ -106,10 +117,10 @@ export class FileToolsProvider implements ToolProvider {
           mode?: 'write' | 'append';
         };
         
-        const fullPath = resolve(context.workingDirectory, path);
+        const fullPath = isAbsolute(path) ? path : resolve(context.workingDirectory, path);
         
-        if (!this.isPathAllowed(fullPath)) {
-          return { success: false, error: 'Path not allowed' };
+        if (!this.isPathAllowed(fullPath, context)) {
+          return { success: false, error: `Path not allowed: ${fullPath}` };
         }
         
         try {
@@ -155,10 +166,10 @@ export class FileToolsProvider implements ToolProvider {
       execute: async (params, context) => {
         const { path, recursive = false } = params as { path: string; recursive?: boolean };
         
-        const fullPath = resolve(context.workingDirectory, path);
+        const fullPath = isAbsolute(path) ? path : resolve(context.workingDirectory, path);
         
-        if (!this.isPathAllowed(fullPath)) {
-          return { success: false, error: 'Path not allowed' };
+        if (!this.isPathAllowed(fullPath, context)) {
+          return { success: false, error: `Path not allowed: ${fullPath}` };
         }
         
         try {
@@ -214,10 +225,10 @@ export class FileToolsProvider implements ToolProvider {
       execute: async (params, context) => {
         const { path } = params as { path: string };
         
-        const fullPath = resolve(context.workingDirectory, path);
+        const fullPath = isAbsolute(path) ? path : resolve(context.workingDirectory, path);
         
-        if (!this.isPathAllowed(fullPath)) {
-          return { success: false, error: 'Path not allowed' };
+        if (!this.isPathAllowed(fullPath, context)) {
+          return { success: false, error: `Path not allowed: ${fullPath}` };
         }
         
         try {
@@ -247,7 +258,7 @@ export class FileToolsProvider implements ToolProvider {
   private createDeleteTool(): Tool {
     return {
       name: 'file_delete',
-      description: 'Delete a file. Use with caution.',
+      description: 'Delete a file. DANGEROUS - requires explicit confirmation and permission.',
       parameters: createObjectSchema(
         'Delete parameters',
         {
@@ -269,13 +280,21 @@ export class FileToolsProvider implements ToolProvider {
           };
         }
         
-        const fullPath = resolve(context.workingDirectory, path);
+        const fullPath = isAbsolute(path) ? path : resolve(context.workingDirectory, path);
         
-        if (!this.isPathAllowed(fullPath)) {
-          return { success: false, error: 'Path not allowed' };
+        if (!this.isPathAllowed(fullPath, context)) {
+          return { success: false, error: `Path not allowed: ${fullPath}` };
         }
         
         try {
+          const stats = await stat(fullPath);
+          if (stats.isDirectory()) {
+            return {
+              success: false,
+              error: 'Cannot delete directories. Use for files only.',
+            };
+          }
+          
           await unlink(fullPath);
           
           return {
@@ -310,10 +329,10 @@ export class FileToolsProvider implements ToolProvider {
       execute: async (params, context) => {
         const { path, recursive = true } = params as { path: string; recursive?: boolean };
         
-        const fullPath = resolve(context.workingDirectory, path);
+        const fullPath = isAbsolute(path) ? path : resolve(context.workingDirectory, path);
         
-        if (!this.isPathAllowed(fullPath)) {
-          return { success: false, error: 'Path not allowed' };
+        if (!this.isPathAllowed(fullPath, context)) {
+          return { success: false, error: `Path not allowed: ${fullPath}` };
         }
         
         try {

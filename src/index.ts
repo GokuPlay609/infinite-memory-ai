@@ -10,9 +10,11 @@ import { PersonalityEngine } from './personality/personality-engine';
 import { ProactiveEngine } from './proactive/proactive-engine';
 import { ToolManager } from './tools/manager';
 import { FileToolsProvider } from './tools/providers/file-tools';
+import { createPermissionPrompter } from './cli/PermissionPrompt';
 import { getConfigManager } from './utils/config';
 import { logger } from './utils/logger';
 import type { AppConfig } from './types/config';
+import { resolve } from 'path';
 
 async function main() {
   const configManager = getConfigManager('data');
@@ -43,15 +45,26 @@ async function main() {
     config
   );
   
+  const cwd = process.cwd();
+  
   const toolManager = new ToolManager({
     enabled: true,
-    allowedPaths: [process.cwd()],
-    requirePermissions: false,
+    permissionMode: 'strict',
+    allowedPaths: [],
+    requirePermissions: true,
     logExecutions: true,
     defaultTimeout: 30000,
+    autoApproveSafe: false,
+    autoApproveRead: false,
   });
+  
   toolManager.setMemoryManager(memoryManager);
-  toolManager.registerProvider(new FileToolsProvider([process.cwd()]));
+  toolManager.registerProvider(new FileToolsProvider());
+  
+  toolManager.addAllowedPath(cwd, ['file:read', 'file:write', 'file:delete'], 'strict', true);
+  
+  toolManager.setPermissionPrompt(createPermissionPrompter());
+  
   conversationEngine.setToolManager(toolManager);
   
   (conversationEngine as unknown as Record<string, unknown>).memoryManager = memoryManager;

@@ -1,6 +1,6 @@
 import { ToolManager } from './tools/manager';
 import { MemoryToolsProvider } from './tools/providers/memory-tools';
-import type { ToolContext, ToolCall } from './tools/types';
+import type { ToolContext, ToolCall, PermissionRequest, PermissionResponse } from './tools/types';
 import type { AppConfig } from './types/config';
 import { MemoryManager } from './memory/memory-manager';
 import { join } from 'path';
@@ -54,8 +54,20 @@ async function testToolsSystem() {
   console.log('   ✅ Memory Manager initialized\n');
 
   console.log('2. Creating Tool Manager...');
-  const toolManager = new ToolManager({ enabled: true });
+  const toolManager = new ToolManager({ 
+    enabled: true,
+    permissionMode: 'permissive',
+    autoApproveSafe: true,
+    autoApproveRead: true,
+  });
   toolManager.setMemoryManager(memoryManager);
+  
+  const autoApproveCallback = async (request: PermissionRequest): Promise<PermissionResponse> => {
+    console.log(`   📋 Permission request: ${request.tool} (${request.level})`);
+    return { granted: true, permissions: request.permissions, scope: 'session' };
+  };
+  toolManager.setPermissionPrompt(autoApproveCallback);
+  
   console.log(`   ✅ Tool Manager created with ${toolManager.getStats().registeredTools} tools\n`);
 
   console.log('3. Listing available tools:');
@@ -124,6 +136,12 @@ async function testToolsSystem() {
   console.log(`   Successful: ${managerStats.successfulExecutions}`);
   console.log(`   Failed: ${managerStats.failedExecutions}`);
   console.log(`   Registered Tools: ${managerStats.registeredTools}\n`);
+
+  console.log('9. Permission Stats:');
+  const permStats = managerStats.permissionStats;
+  console.log(`   Mode: ${permStats.mode}`);
+  console.log(`   Allowed Paths: ${permStats.allowedPaths}`);
+  console.log(`   Session Grants: ${permStats.sessionGrants}\n`);
 
   memoryManager.close();
   rmSync(join(process.cwd(), 'test-tools-run'), { recursive: true, force: true });

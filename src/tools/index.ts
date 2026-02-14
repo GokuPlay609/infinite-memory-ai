@@ -9,8 +9,11 @@ export type {
   ToolProvider,
   ToolPermission,
   PermissionLevel,
+  PermissionMode,
   PermissionRequest,
   PermissionResponse,
+  PermissionGrant,
+  PathPermission,
   ToolExecutionLog,
   ToolCache,
 } from './types';
@@ -32,6 +35,14 @@ export { ToolRegistry, getToolRegistry, resetToolRegistry } from './registry';
 
 // Executor
 export { ToolExecutor } from './executor';
+
+// Permission Manager
+export { 
+  PermissionManager, 
+  formatPermissionRequest, 
+  parsePermissionMode 
+} from './permission-manager';
+export type { PermissionPromptCallback, PermissionManagerConfig } from './permission-manager';
 
 // Manager
 export { ToolManager, getToolManager, resetToolManager } from './manager';

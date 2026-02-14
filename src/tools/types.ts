@@ -7,6 +7,7 @@ export type ToolPermission =
   | 'file:read'
   | 'file:write'
   | 'file:delete'
+  | 'file:execute'
   | 'web:fetch'
   | 'web:search'
   | 'system:execute'
@@ -14,6 +15,40 @@ export type ToolPermission =
   | 'api:external';
 
 export type PermissionLevel = 'safe' | 'moderate' | 'dangerous';
+
+export type PermissionMode = 'strict' | 'permissive' | 'full';
+
+export interface PathPermission {
+  path: string;
+  permissions: ToolPermission[];
+  recursive: boolean;
+  mode: PermissionMode;
+}
+
+export interface PermissionGrant {
+  id: string;
+  permission: ToolPermission;
+  resource?: string;
+  grantedAt: Date;
+  expiresAt?: Date;
+  scope: 'once' | 'session' | 'permanent';
+}
+
+export interface PermissionRequest {
+  tool: string;
+  permissions: ToolPermission[];
+  reason: string;
+  context: string;
+  resource?: string;
+  level: PermissionLevel;
+}
+
+export interface PermissionResponse {
+  granted: boolean;
+  permissions: ToolPermission[];
+  scope: 'once' | 'session' | 'permanent';
+  rememberForSession?: boolean;
+}
 
 export interface ToolContext {
   conversationId: string;
@@ -23,6 +58,8 @@ export interface ToolContext {
   permissions: Set<ToolPermission>;
   requestId: string;
   timestamp: Date;
+  permissionMode: PermissionMode;
+  allowedPaths: PathPermission[];
 }
 
 export interface ToolResult {
@@ -33,6 +70,7 @@ export interface ToolResult {
     duration: number;
     tokensUsed?: number;
     cached?: boolean;
+    permissionGranted?: boolean;
   };
 }
 
@@ -75,20 +113,6 @@ export interface ToolProvider {
   name: string;
   description: string;
   getTools(): Tool[];
-}
-
-export interface PermissionRequest {
-  tool: string;
-  permissions: ToolPermission[];
-  reason: string;
-  context: string;
-}
-
-export interface PermissionResponse {
-  granted: boolean;
-  permissions: ToolPermission[];
-  temporary?: boolean;
-  expiresAt?: Date;
 }
 
 export interface ToolExecutionLog {
