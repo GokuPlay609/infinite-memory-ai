@@ -8,6 +8,8 @@ import { ConversationEngine } from './core/conversation-engine';
 import { LLMClient } from './llm/llm-client';
 import { PersonalityEngine } from './personality/personality-engine';
 import { ProactiveEngine } from './proactive/proactive-engine';
+import { ToolManager } from './tools/manager';
+import { FileToolsProvider } from './tools/providers/file-tools';
 import { getConfigManager } from './utils/config';
 import { logger } from './utils/logger';
 import type { AppConfig } from './types/config';
@@ -40,6 +42,17 @@ async function main() {
     proactiveEngine,
     config
   );
+  
+  const toolManager = new ToolManager({
+    enabled: true,
+    allowedPaths: [process.cwd()],
+    requirePermissions: false,
+    logExecutions: true,
+    defaultTimeout: 30000,
+  });
+  toolManager.setMemoryManager(memoryManager);
+  toolManager.registerProvider(new FileToolsProvider([process.cwd()]));
+  conversationEngine.setToolManager(toolManager);
   
   (conversationEngine as unknown as Record<string, unknown>).memoryManager = memoryManager;
   
