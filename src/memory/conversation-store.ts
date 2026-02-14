@@ -1,4 +1,4 @@
-import type { Database } from '../storage/database';
+import type { Database } from 'bun:sqlite';
 import type { Conversation, ConversationInsert, ConversationFilter } from '../types/conversation';
 import { generateId } from '../utils/crypto';
 import { logger } from '../utils/logger';
@@ -10,14 +10,12 @@ export class ConversationStore {
     const id = data.id || generateId();
     const now = new Date().toISOString();
     
-    const stmt = this.db.prepare(`
+    this.db.run(`
       INSERT INTO conversations (
         id, title, started_at, ended_at, message_count, total_tokens,
         summary, topics, participants, metadata, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    stmt.run(
+    `, [
       id,
       data.title || 'New Conversation',
       data.started_at?.toISOString() || now,
@@ -30,34 +28,26 @@ export class ConversationStore {
       JSON.stringify(data.metadata || {}),
       now,
       now
-    );
+    ]);
 
     return this.getById(id)!;
   }
 
   getById(id: string): Conversation | null {
-    const row = this.db.prepare('SELECT * FROM conversations WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    const stmt = this.db.query('SELECT * FROM conversations WHERE id = $id');
+    const row = stmt.get({ $id: id }) as Record<string, unknown> | undefined;
     return row ? this.rowToConversation(row) : null;
   }
 
   getRecent(limit: number = 10): Conversation[] {
-    const rows = this.db.prepare(`
-      SELECT * FROM conversations 
-      ORDER BY started_at DESC 
-      LIMIT ?
-    `).all(limit) as Record<string, unknown>[];
-    
+    const stmt = this.db.query('SELECT * FROM conversations ORDER BY started_at DESC LIMIT $limit');
+    const rows = stmt.all({ $limit: limit }) as Record<string, unknown>[];
     return rows.map(row => this.rowToConversation(row));
   }
 
   getActive(): Conversation | null {
-    const row = this.db.prepare(`
-      SELECT * FROM conversations 
-      WHERE ended_at IS NULL 
-      ORDER BY started_at DESC 
-      LIMIT 1
-    `).get() as Record<string, unknown> | undefined;
-    
+    const stmt = this.db.query('SELECT * FROM conversations WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 1');
+    const row = stmt.get() as Record<string, unknown> | undefined;
     return row ? this.rowToConversation(row) : null;
   }
 
@@ -65,31 +55,31 @@ export class ConversationStore {
     const allowedFields = [
       'title', 'ended_at', 'message_count', 'total_tokens',
       'summary', 'topics', 'participants', 'metadata'
-    ];
+    ] as const;
     
     const setClauses: string[] = [];
-    const values: unknown[] = [];
+    const values: Record<string, string | number | null> = {};
     
     for (const [key, value] of Object.entries(updates)) {
-      if (allowedFields.includes(key)) {
-        setClauses.push(`${key} = ?`);
+      if (allowedFields.includes(key as typeof allowedFields[number])) {
+        setClauses.push(`${key} = $${key}`);
         if (['topics', 'participants', 'metadata'].includes(key)) {
-          values.push(JSON.stringify(value));
+          values[`$${key}`] = JSON.stringify(value);
         } else if (key === 'ended_at' && value instanceof Date) {
-          values.push((value as Date).toISOString());
+          values[`$${key}`] = (value as Date).toISOString();
         } else {
-          values.push(value);
+          values[`$${key}`] = value as string | number | null;
         }
       }
     }
     
     if (setClauses.length === 0) return this.getById(id);
     
-    setClauses.push('updated_at = ?');
-    values.push(new Date().toISOString());
-    values.push(id);
+    setClauses.push('updated_at = $updated_at');
+    values['$updated_at'] = new Date().toISOString();
+    values['$id'] = id;
     
-    this.db.prepare(`UPDATE conversations SET ${setClauses.join(', ')} WHERE id = ?`).run(...values);
+    this.db.run(`UPDATE conversations SET ${setClauses.join(', ')} WHERE id = $id`, values);
     
     return this.getById(id);
   }
@@ -99,44 +89,47 @@ export class ConversationStore {
   }
 
   delete(id: string): boolean {
-    this.db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(id);
-    const result = this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
+    this.db.run('DELETE FROM messages WHERE conversation_id = $id', { $id: id });
+    const result = this.db.run('DELETE FROM conversations WHERE id = $id', { $id: id });
     return result.changes > 0;
   }
 
   getByFilter(filter: ConversationFilter): Conversation[] {
     let sql = 'SELECT * FROM conversations WHERE 1=1';
-    const params: unknown[] = [];
+    const params: Record<string, string | number> = {};
     
     if (filter.started_after) {
-      sql += ' AND started_at >= ?';
-      params.push(filter.started_after.toISOString());
+      sql += ' AND started_at >= $started_after';
+      params.$started_after = filter.started_after.toISOString();
     }
     
     if (filter.started_before) {
-      sql += ' AND started_at <= ?';
-      params.push(filter.started_before.toISOString());
+      sql += ' AND started_at <= $started_before';
+      params.$started_before = filter.started_before.toISOString();
     }
     
     sql += ' ORDER BY started_at DESC';
     
     if (filter.limit) {
-      sql += ' LIMIT ?';
-      params.push(filter.limit);
+      sql += ' LIMIT $limit';
+      params.$limit = filter.limit;
       if (filter.offset) {
-        sql += ' OFFSET ?';
-        params.push(filter.offset);
+        sql += ' OFFSET $offset';
+        params.$offset = filter.offset;
       }
     }
     
-    const rows = this.db.prepare(sql).all(...params) as Record<string, unknown>[];
+    const stmt = this.db.query(sql);
+    const rows = stmt.all(params) as Record<string, unknown>[];
     return rows.map(row => this.rowToConversation(row));
   }
 
   updateSummary(id: string, summary: string): void {
-    this.db.prepare(`
-      UPDATE conversations SET summary = ?, updated_at = ? WHERE id = ?
-    `).run(summary, new Date().toISOString(), id);
+    this.db.run('UPDATE conversations SET summary = $summary, updated_at = $updated_at WHERE id = $id', {
+      $summary: summary,
+      $updated_at: new Date().toISOString(),
+      $id: id
+    });
   }
 
   addTopic(id: string, topic: string): void {
@@ -156,7 +149,9 @@ export class ConversationStore {
   }
 
   count(): number {
-    return (this.db.prepare('SELECT COUNT(*) as count FROM conversations').get() as { count: number }).count;
+    const stmt = this.db.query('SELECT COUNT(*) as count FROM conversations');
+    const row = stmt.get() as { count: number };
+    return row.count;
   }
 
   private rowToConversation(row: Record<string, unknown>): Conversation {

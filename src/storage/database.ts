@@ -24,6 +24,7 @@ export function createDatabase(config: AppConfig): Database {
 }
 
 function initializeSchema(db: Database): void {
+  // Schema version table
   db.run(`
     CREATE TABLE IF NOT EXISTS schema_version (
       version INTEGER PRIMARY KEY,
@@ -31,6 +32,7 @@ function initializeSchema(db: Database): void {
     )
   `);
   
+  // Conversations table
   db.run(`
     CREATE TABLE IF NOT EXISTS conversations (
       id TEXT PRIMARY KEY,
@@ -48,6 +50,7 @@ function initializeSchema(db: Database): void {
     )
   `);
   
+  // Messages table
   db.run(`
     CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY,
@@ -72,18 +75,17 @@ function initializeSchema(db: Database): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       metadata TEXT NOT NULL DEFAULT '{}',
-      FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
-      FOREIGN KEY (parent_id) REFERENCES messages(id) ON DELETE SET NULL,
-      FOREIGN KEY (prev_msg_id) REFERENCES messages(id) ON DELETE SET NULL,
-      FOREIGN KEY (next_msg_id) REFERENCES messages(id) ON DELETE SET NULL
+      FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
     )
   `);
   
+  // Indexes
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON messages(timestamp)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_role ON messages(role)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_importance ON messages(importance_score)`);
   
+  // FTS5 for messages
   db.run(`
     CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
       content,
@@ -93,6 +95,7 @@ function initializeSchema(db: Database): void {
     )
   `);
   
+  // Entities table
   db.run(`
     CREATE TABLE IF NOT EXISTS entities (
       id TEXT PRIMARY KEY,
@@ -111,6 +114,7 @@ function initializeSchema(db: Database): void {
   db.run(`CREATE INDEX IF NOT EXISTS idx_entities_name ON entities(name)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_entities_type ON entities(type)`);
   
+  // FTS5 for entities
   db.run(`
     CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
       name,
@@ -119,6 +123,7 @@ function initializeSchema(db: Database): void {
     )
   `);
   
+  // Relationships table
   db.run(`
     CREATE TABLE IF NOT EXISTS relationships (
       id TEXT PRIMARY KEY,
@@ -136,6 +141,7 @@ function initializeSchema(db: Database): void {
   db.run(`CREATE INDEX IF NOT EXISTS idx_relationships_entity_a ON relationships(entity_a)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_relationships_entity_b ON relationships(entity_b)`);
   
+  // Message entities junction table
   db.run(`
     CREATE TABLE IF NOT EXISTS message_entities (
       id TEXT PRIMARY KEY,
@@ -152,6 +158,7 @@ function initializeSchema(db: Database): void {
   db.run(`CREATE INDEX IF NOT EXISTS idx_message_entities_message ON message_entities(message_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_message_entities_entity ON message_entities(entity_id)`);
   
+  // Personality profiles table
   db.run(`
     CREATE TABLE IF NOT EXISTS personality_profiles (
       id TEXT PRIMARY KEY,
@@ -180,6 +187,7 @@ function initializeSchema(db: Database): void {
     )
   `);
   
+  // Triggers table
   db.run(`
     CREATE TABLE IF NOT EXISTS triggers (
       id TEXT PRIMARY KEY,
@@ -196,6 +204,7 @@ function initializeSchema(db: Database): void {
     )
   `);
   
+  // Proactive actions table
   db.run(`
     CREATE TABLE IF NOT EXISTS proactive_actions (
       id TEXT PRIMARY KEY,
@@ -211,6 +220,7 @@ function initializeSchema(db: Database): void {
     )
   `);
   
+  // Conversation summaries table
   db.run(`
     CREATE TABLE IF NOT EXISTS conversation_summaries (
       id TEXT PRIMARY KEY,
@@ -226,16 +236,20 @@ function initializeSchema(db: Database): void {
   
   db.run(`CREATE INDEX IF NOT EXISTS idx_summaries_conversation ON conversation_summaries(conversation_id)`);
   
-  const versionRow = db.query('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1').get() as { version: number } | undefined;
+  // Check and set schema version
+  const versionStmt = db.query('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1');
+  const versionRow = versionStmt.get() as { version: number } | undefined;
   
   if (!versionRow) {
     db.run('INSERT INTO schema_version (version) VALUES (?)', [SCHEMA_VERSION]);
   }
   
+  // Create FTS triggers
   createFtsTriggers(db);
 }
 
 function createFtsTriggers(db: Database): void {
+  // Messages FTS triggers
   db.run(`
     CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
       INSERT INTO messages_fts(rowid, content) VALUES (NEW.rowid, NEW.content);
@@ -255,6 +269,7 @@ function createFtsTriggers(db: Database): void {
     END
   `);
   
+  // Entities FTS triggers
   db.run(`
     CREATE TRIGGER IF NOT EXISTS entities_ai AFTER INSERT ON entities BEGIN
       INSERT INTO entities_fts(rowid, name) VALUES (NEW.rowid, NEW.name);
@@ -278,5 +293,3 @@ function createFtsTriggers(db: Database): void {
 export function closeDatabase(db: Database): void {
   db.close();
 }
-
-export type { Database };

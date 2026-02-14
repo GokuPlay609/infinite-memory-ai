@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Box, Text, useInput, useApp } from 'ink';
 import TextInput from 'ink-text-input';
 import Spinner from 'ink-spinner';
@@ -10,7 +10,6 @@ import { SettingsPanel } from './components/SettingsPanel';
 import type { Message } from '../types/message';
 import type { MemoryStats } from '../types/config';
 import { ConversationEngine } from '../core/conversation-engine';
-import { logger } from '../utils/logger';
 
 type ViewMode = 'chat' | 'command' | 'memory' | 'settings';
 
@@ -29,7 +28,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({ engine, getStats, onExit, onEx
   const [viewMode, setViewMode] = useState<ViewMode>('chat');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
+  const streamingContentRef = useRef<string>('');
   const currentConversation = engine.getCurrentConversation();
 
   useEffect(() => {
@@ -71,7 +70,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({ engine, getStats, onExit, onEx
         setViewMode('chat');
       }
     }
-  }, { isActive: true });
+  }, { isActive: viewMode === 'chat' });
 
   const handleExit = useCallback(() => {
     engine.endCurrentConversation();
@@ -89,13 +88,16 @@ export const ChatApp: React.FC<ChatAppProps> = ({ engine, getStats, onExit, onEx
   const handleSubmit = useCallback(async (text: string) => {
     if (!text.trim() || isLoading) return;
 
+    const conversationId = currentConversation?.id || '';
+    
     setInput('');
     setIsLoading(true);
     setError(null);
+    streamingContentRef.current = '';
 
     const userMessage: Message = {
       id: 'temp-user',
-      conversation_id: currentConversation?.id || '',
+      conversation_id: conversationId,
       parent_id: null,
       timestamp: new Date(),
       role: 'user',
@@ -121,41 +123,44 @@ export const ChatApp: React.FC<ChatAppProps> = ({ engine, getStats, onExit, onEx
 
     setMessages(prev => [...prev, userMessage]);
 
+    const assistantMessage: Message = {
+      id: 'temp-assistant',
+      conversation_id: conversationId,
+      parent_id: null,
+      timestamp: new Date(),
+      role: 'assistant',
+      content: '',
+      tokens: 0,
+      embedding: null,
+      embedding_model: null,
+      topics: [],
+      entities: [],
+      sentiment: null,
+      intent: null,
+      importance_score: 0.5,
+      recall_count: 0,
+      last_recalled: null,
+      prev_msg_id: null,
+      next_msg_id: null,
+      related_msg_ids: [],
+      personality_signals: null,
+      created_at: new Date(),
+      updated_at: new Date(),
+      metadata: {},
+    };
+
+    setMessages(prev => [...prev, assistantMessage]);
+
     try {
       const result = await engine.sendMessage(text, {
         stream: true,
         onChunk: (chunk) => {
+          streamingContentRef.current += chunk;
           setMessages(prev => {
             const updated = [...prev];
             const lastMsg = updated[updated.length - 1];
-            if (lastMsg.role === 'assistant') {
-              lastMsg.content = chunk;
-            } else {
-              updated.push({
-                id: 'temp-assistant',
-                conversation_id: result.conversationId,
-                parent_id: null,
-                timestamp: new Date(),
-                role: 'assistant',
-                content: chunk,
-                tokens: 0,
-                embedding: null,
-                embedding_model: null,
-                topics: [],
-                entities: [],
-                sentiment: null,
-                intent: null,
-                importance_score: 0.5,
-                recall_count: 0,
-                last_recalled: null,
-                prev_msg_id: null,
-                next_msg_id: null,
-                related_msg_ids: [],
-                personality_signals: null,
-                created_at: new Date(),
-                updated_at: new Date(),
-                metadata: {},
-              });
+            if (lastMsg.id === 'temp-assistant') {
+              lastMsg.content = streamingContentRef.current;
             }
             return updated;
           });
@@ -163,10 +168,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({ engine, getStats, onExit, onEx
       });
 
       setMessages(prev => {
-        const updated = prev.filter(m => !m.id.startsWith('temp-'));
-        const history = engine.getConversationHistory(result.conversationId);
-        return history;
+        return prev.filter(m => !m.id.startsWith('temp-'));
       });
+
+      const history = engine.getConversationHistory(result.conversationId);
+      setMessages(history);
 
       if (result.proactiveAction) {
         setStatusMessage(`💡 ${result.proactiveAction}`);
@@ -177,6 +183,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({ engine, getStats, onExit, onEx
       setMessages(prev => prev.filter(m => !m.id.startsWith('temp-')));
     } finally {
       setIsLoading(false);
+      streamingContentRef.current = '';
     }
   }, [engine, currentConversation, isLoading]);
 
@@ -192,10 +199,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({ engine, getStats, onExit, onEx
       case 'new':
         startNewConversation();
         break;
-      case 'stats':
+      case 'stats': {
         const stats = getStats();
         setStatusMessage(`Messages: ${stats.total_messages} | Conversations: ${stats.total_conversations} | Vectors: ${stats.vector_count}`);
         break;
+      }
       case 'search':
         if (!args) {
           setStatusMessage('Usage: search <query>');
@@ -213,7 +221,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({ engine, getStats, onExit, onEx
           } else {
             setStatusMessage('Export not available');
           }
-        } catch (err) {
+        } catch {
           setError('Failed to export data');
         }
         break;
@@ -231,7 +239,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({ engine, getStats, onExit, onEx
 
     setViewMode('chat');
     setInput('');
-  }, [engine, getStats, startNewConversation, handleExit]);
+  }, [getStats, startNewConversation, handleExit, onExport]);
 
   if (viewMode === 'memory') {
     return <MemoryBrowser onClose={() => setViewMode('chat')} />;
@@ -267,7 +275,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({ engine, getStats, onExit, onEx
           <Box flexDirection="column">
             <Text bold color="cyan">🧠 Infinite Memory AI</Text>
             <Text dimColor>Start typing to begin a conversation</Text>
-            <Text dimColor></Text>
+            <Text dimColor> </Text>
             <Text dimColor>Controls:</Text>
             <Text dimColor>  Ctrl+C - Exit</Text>
             <Text dimColor>  Ctrl+F - Memory Browser</Text>

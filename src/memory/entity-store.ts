@@ -1,4 +1,4 @@
-import type { Database } from '../storage/database';
+import type { Database } from 'bun:sqlite';
 import type { Entity, EntityInsert, EntityFilter, Relationship } from '../types/entity';
 import { generateId } from '../utils/crypto';
 import { logger } from '../utils/logger';
@@ -10,36 +10,33 @@ export class EntityStore {
     const id = data.id || generateId();
     const now = new Date().toISOString();
     
-    const stmt = this.db.prepare(`
+    this.db.run(`
       INSERT INTO entities (
         id, name, type, aliases, first_mentioned, last_mentioned,
         mention_count, attributes, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    stmt.run(
-      id,
-      data.name,
-      data.type || 'other',
-      JSON.stringify(data.aliases || []),
-      now,
-      now,
-      data.mention_count ?? 1,
-      JSON.stringify(data.attributes || {}),
-      now,
-      now
-    );
+      ) VALUES ($id, $name, $type, $aliases, $now, $now, $count, $attrs, $now, $now)
+    `, {
+      $id: id,
+      $name: data.name,
+      $type: data.type || 'other',
+      $aliases: JSON.stringify(data.aliases || []),
+      $now: now,
+      $count: data.mention_count ?? 1,
+      $attrs: JSON.stringify(data.attributes || {}),
+    });
 
     return this.getById(id)!;
   }
 
   getById(id: string): Entity | null {
-    const row = this.db.prepare('SELECT * FROM entities WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    const stmt = this.db.query('SELECT * FROM entities WHERE id = $id');
+    const row = stmt.get({ $id: id }) as Record<string, unknown> | undefined;
     return row ? this.rowToEntity(row) : null;
   }
 
   getByName(name: string): Entity | null {
-    const row = this.db.prepare('SELECT * FROM entities WHERE name = ? COLLATE NOCASE').get(name) as Record<string, unknown> | undefined;
+    const stmt = this.db.query('SELECT * FROM entities WHERE name = $name COLLATE NOCASE');
+    const row = stmt.get({ $name: name }) as Record<string, unknown> | undefined;
     return row ? this.rowToEntity(row) : null;
   }
 
@@ -55,84 +52,91 @@ export class EntityStore {
   recordMention(entityId: string, messageId: string, confidence: number = 1.0, context?: string): void {
     const now = new Date().toISOString();
     
-    this.db.prepare(`
+    this.db.run(`
       INSERT INTO message_entities (id, message_id, entity_id, confidence, context, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(generateId(), messageId, entityId, confidence, context || null, now);
+      VALUES ($id, $mid, $eid, $conf, $ctx, $now)
+    `, {
+      $id: generateId(),
+      $mid: messageId,
+      $eid: entityId,
+      $conf: confidence,
+      $ctx: context || null,
+      $now: now
+    });
     
-    this.db.prepare(`
+    this.db.run(`
       UPDATE entities 
-      SET mention_count = mention_count + 1, last_mentioned = ?, updated_at = ?
-      WHERE id = ?
-    `).run(now, now, entityId);
+      SET mention_count = mention_count + 1, last_mentioned = $now, updated_at = $now
+      WHERE id = $id
+    `, { $now: now, $id: entityId });
   }
 
   update(id: string, updates: Partial<EntityInsert>): Entity | null {
-    const allowedFields = ['name', 'type', 'aliases', 'attributes'];
+    const allowedFields = ['name', 'type', 'aliases', 'attributes'] as const;
     
     const setClauses: string[] = [];
-    const values: unknown[] = [];
+    const values: Record<string, string> = {};
     
     for (const [key, value] of Object.entries(updates)) {
-      if (allowedFields.includes(key)) {
-        setClauses.push(`${key} = ?`);
+      if (allowedFields.includes(key as typeof allowedFields[number])) {
+        setClauses.push(`${key} = $${key}`);
         if (['aliases', 'attributes'].includes(key)) {
-          values.push(JSON.stringify(value));
+          values[`$${key}`] = JSON.stringify(value);
         } else {
-          values.push(value);
+          values[`$${key}`] = String(value);
         }
       }
     }
     
     if (setClauses.length === 0) return this.getById(id);
     
-    setClauses.push('updated_at = ?');
-    values.push(new Date().toISOString());
-    values.push(id);
+    setClauses.push('updated_at = $updated_at');
+    values['$updated_at'] = new Date().toISOString();
+    values['$id'] = id;
     
-    this.db.prepare(`UPDATE entities SET ${setClauses.join(', ')} WHERE id = ?`).run(...values);
+    this.db.run(`UPDATE entities SET ${setClauses.join(', ')} WHERE id = $id`, values);
     
     return this.getById(id);
   }
 
   delete(id: string): boolean {
-    this.db.prepare('DELETE FROM message_entities WHERE entity_id = ?').run(id);
-    this.db.prepare('DELETE FROM relationships WHERE entity_a = ? OR entity_b = ?').run(id, id);
-    const result = this.db.prepare('DELETE FROM entities WHERE id = ?').run(id);
+    this.db.run('DELETE FROM message_entities WHERE entity_id = $id', { $id: id });
+    this.db.run('DELETE FROM relationships WHERE entity_a = $id OR entity_b = $id', { $id: id });
+    const result = this.db.run('DELETE FROM entities WHERE id = $id', { $id: id });
     return result.changes > 0;
   }
 
   searchByName(query: string, limit: number = 20): Entity[] {
-    const rows = this.db.prepare(`
+    const stmt = this.db.query(`
       SELECT * FROM entities 
-      WHERE name LIKE ? COLLATE NOCASE
+      WHERE name LIKE $query COLLATE NOCASE
       ORDER BY mention_count DESC
-      LIMIT ?
-    `).all(`%${query}%`, limit) as Record<string, unknown>[];
-    
+      LIMIT $limit
+    `);
+    const rows = stmt.all({ $query: `%${query}%`, $limit: limit }) as Record<string, unknown>[];
     return rows.map(row => this.rowToEntity(row));
   }
 
   getByType(type: EntityInsert['type'], limit: number = 100): Entity[] {
-    const rows = this.db.prepare(`
+    const stmt = this.db.query(`
       SELECT * FROM entities 
-      WHERE type = ?
+      WHERE type = $type
       ORDER BY mention_count DESC
-      LIMIT ?
-    `).all(type, limit) as Record<string, unknown>[];
-    
+      LIMIT $limit
+    `);
+    const rows = stmt.all({ $type: type, $limit: limit }) as Record<string, unknown>[];
     return rows.map(row => this.rowToEntity(row));
   }
 
   getByMessage(messageId: string): Array<Entity & { confidence: number; context: string | null }> {
-    const rows = this.db.prepare(`
+    const stmt = this.db.query(`
       SELECT e.*, me.confidence, me.context
       FROM entities e
       JOIN message_entities me ON e.id = me.entity_id
-      WHERE me.message_id = ?
+      WHERE me.message_id = $mid
       ORDER BY me.confidence DESC
-    `).all(messageId) as Record<string, unknown>[];
-    
+    `);
+    const rows = stmt.all({ $mid: messageId }) as Record<string, unknown>[];
     return rows.map(row => ({
       ...this.rowToEntity(row),
       confidence: row.confidence as number,
@@ -141,13 +145,13 @@ export class EntityStore {
   }
 
   getMessagesForEntity(entityId: string, limit: number = 50): string[] {
-    const rows = this.db.prepare(`
+    const stmt = this.db.query(`
       SELECT message_id FROM message_entities 
-      WHERE entity_id = ?
+      WHERE entity_id = $eid
       ORDER BY created_at DESC
-      LIMIT ?
-    `).all(entityId, limit) as { message_id: string }[];
-    
+      LIMIT $limit
+    `);
+    const rows = stmt.all({ $eid: entityId, $limit: limit }) as { message_id: string }[];
     return rows.map(r => r.message_id);
   }
 
@@ -155,26 +159,35 @@ export class EntityStore {
     const id = generateId();
     const now = new Date().toISOString();
     
-    this.db.prepare(`
+    this.db.run(`
       INSERT INTO relationships (id, entity_a, entity_b, type, strength, context, established_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(id, entityAId, entityBId, type, strength, context || null, now);
+      VALUES ($id, $a, $b, $type, $str, $ctx, $now)
+    `, {
+      $id: id,
+      $a: entityAId,
+      $b: entityBId,
+      $type: type,
+      $str: strength,
+      $ctx: context || null,
+      $now: now
+    });
     
     return this.getRelationshipById(id)!;
   }
 
   getRelationshipById(id: string): Relationship | null {
-    const row = this.db.prepare('SELECT * FROM relationships WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    const stmt = this.db.query('SELECT * FROM relationships WHERE id = $id');
+    const row = stmt.get({ $id: id }) as Record<string, unknown> | undefined;
     return row ? this.rowToRelationship(row) : null;
   }
 
   getRelationships(entityId: string): Relationship[] {
-    const rows = this.db.prepare(`
+    const stmt = this.db.query(`
       SELECT * FROM relationships 
-      WHERE entity_a = ? OR entity_b = ?
+      WHERE entity_a = $id OR entity_b = $id
       ORDER BY strength DESC
-    `).all(entityId, entityId) as Record<string, unknown>[];
-    
+    `);
+    const rows = stmt.all({ $id: entityId }) as Record<string, unknown>[];
     return rows.map(row => this.rowToRelationship(row));
   }
 
@@ -208,40 +221,43 @@ export class EntityStore {
 
   getByFilter(filter: EntityFilter): Entity[] {
     let sql = 'SELECT * FROM entities WHERE 1=1';
-    const params: unknown[] = [];
+    const params: Record<string, string | number> = {};
     
     if (filter.type) {
-      sql += ' AND type = ?';
-      params.push(filter.type);
+      sql += ' AND type = $type';
+      params.$type = filter.type;
     }
     
     if (filter.name_contains) {
-      sql += ' AND name LIKE ?';
-      params.push(`%${filter.name_contains}%`);
+      sql += ' AND name LIKE $name';
+      params.$name = `%${filter.name_contains}%`;
     }
     
     if (filter.min_mentions !== undefined) {
-      sql += ' AND mention_count >= ?';
-      params.push(filter.min_mentions);
+      sql += ' AND mention_count >= $min';
+      params.$min = filter.min_mentions;
     }
     
     sql += ' ORDER BY mention_count DESC';
     
     if (filter.limit) {
-      sql += ' LIMIT ?';
-      params.push(filter.limit);
+      sql += ' LIMIT $limit';
+      params.$limit = filter.limit;
       if (filter.offset) {
-        sql += ' OFFSET ?';
-        params.push(filter.offset);
+        sql += ' OFFSET $offset';
+        params.$offset = filter.offset;
       }
     }
     
-    const rows = this.db.prepare(sql).all(...params) as Record<string, unknown>[];
+    const stmt = this.db.query(sql);
+    const rows = stmt.all(params) as Record<string, unknown>[];
     return rows.map(row => this.rowToEntity(row));
   }
 
   count(): number {
-    return (this.db.prepare('SELECT COUNT(*) as count FROM entities').get() as { count: number }).count;
+    const stmt = this.db.query('SELECT COUNT(*) as count FROM entities');
+    const row = stmt.get() as { count: number };
+    return row.count;
   }
 
   private rowToEntity(row: Record<string, unknown>): Entity {

@@ -182,8 +182,10 @@ export class MemoryManager {
     let newestMessage: Date | null = null;
     
     try {
-      const oldestRow = this.db.prepare('SELECT MIN(timestamp) as oldest FROM messages').get() as { oldest: string } | undefined;
-      const newestRow = this.db.prepare('SELECT MAX(timestamp) as newest FROM messages').get() as { newest: string } | undefined;
+      const oldestStmt = this.db.query('SELECT MIN(timestamp) as oldest FROM messages');
+      const oldestRow = oldestStmt.get() as { oldest: string } | undefined;
+      const newestStmt = this.db.query('SELECT MAX(timestamp) as newest FROM messages');
+      const newestRow = newestStmt.get() as { newest: string } | undefined;
       
       if (oldestRow?.oldest) oldestMessage = new Date(oldestRow.oldest);
       if (newestRow?.newest) newestMessage = new Date(newestRow.newest);
@@ -191,15 +193,9 @@ export class MemoryManager {
       // Ignore
     }
 
-    const totalTokens = (this.db.prepare('SELECT SUM(total_tokens) as total FROM conversations').get() as { total: number | null })?.total || 0;
-    
-    let dbSize = 0;
-    try {
-      const stat = this.db.prepare('SELECT page_count * page_size as size FROM pragma_page_count(), pragma_page_size()').get() as { size: number };
-      dbSize = stat.size;
-    } catch {
-      // Ignore
-    }
+    const totalTokensStmt = this.db.query('SELECT SUM(total_tokens) as total FROM conversations');
+    const totalTokensRow = totalTokensStmt.get() as { total: number | null };
+    const totalTokens = totalTokensRow?.total || 0;
 
     return {
       total_messages: this.messageStore.count(),
@@ -211,7 +207,7 @@ export class MemoryManager {
       average_messages_per_conversation: this.conversationStore.count() > 0
         ? Math.round(this.messageStore.count() / this.conversationStore.count())
         : 0,
-      storage_size_mb: dbSize / (1024 * 1024) + vectorStats.memoryEstimateMB,
+      storage_size_mb: vectorStats.memoryEstimateMB,
       vector_count: vectorStats.count,
     };
   }

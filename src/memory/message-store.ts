@@ -1,4 +1,4 @@
-import type { Database } from '../storage/database';
+import type { Database } from 'bun:sqlite';
 import type { Message, MessageInsert, MessageFilter, MessageSearchResult, SentimentScore, PersonalitySignals, EntityMention } from '../types/message';
 import { generateId } from '../utils/crypto';
 import { logger } from '../utils/logger';
@@ -10,7 +10,7 @@ export class MessageStore {
     const id = data.id || generateId();
     const now = new Date().toISOString();
     
-    const stmt = this.db.prepare(`
+    this.db.run(`
       INSERT INTO messages (
         id, conversation_id, parent_id, timestamp, role, content, tokens,
         embedding_model, topics, entities, sentiment, intent,
@@ -18,80 +18,83 @@ export class MessageStore {
         prev_msg_id, next_msg_id, related_msg_ids,
         personality_signals, metadata, created_at, updated_at
       ) VALUES (
-        ?, ?, ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?,
-        ?, ?, ?,
-        ?, ?, ?,
-        ?, ?, ?, ?
+        $id, $cid, $pid, $ts, $role, $content, $tokens,
+        $emodel, $topics, $entities, $sentiment, $intent,
+        $importance, $recall, $lastRecall,
+        $prevId, $nextId, $related,
+        $pSignals, $meta, $now, $now
       )
-    `);
-
-    stmt.run(
-      id,
-      data.conversation_id,
-      data.parent_id || null,
-      data.timestamp?.toISOString() || now,
-      data.role,
-      data.content,
-      data.tokens,
-      data.embedding_model || null,
-      JSON.stringify(data.topics || []),
-      JSON.stringify(data.entities || []),
-      data.sentiment ? JSON.stringify(data.sentiment) : null,
-      data.intent || null,
-      data.importance_score ?? 0.5,
-      data.recall_count ?? 0,
-      data.last_recalled?.toISOString() || null,
-      data.prev_msg_id || null,
-      data.next_msg_id || null,
-      JSON.stringify(data.related_msg_ids || []),
-      data.personality_signals ? JSON.stringify(data.personality_signals) : null,
-      JSON.stringify(data.metadata || {}),
-      now,
-      now
-    );
+    `, {
+      $id: id,
+      $cid: data.conversation_id,
+      $pid: data.parent_id || null,
+      $ts: data.timestamp?.toISOString() || now,
+      $role: data.role,
+      $content: data.content,
+      $tokens: data.tokens,
+      $emodel: data.embedding_model || null,
+      $topics: JSON.stringify(data.topics || []),
+      $entities: JSON.stringify(data.entities || []),
+      $sentiment: data.sentiment ? JSON.stringify(data.sentiment) : null,
+      $intent: data.intent || null,
+      $importance: data.importance_score ?? 0.5,
+      $recall: data.recall_count ?? 0,
+      $lastRecall: data.last_recalled?.toISOString() || null,
+      $prevId: data.prev_msg_id || null,
+      $nextId: data.next_msg_id || null,
+      $related: JSON.stringify(data.related_msg_ids || []),
+      $pSignals: data.personality_signals ? JSON.stringify(data.personality_signals) : null,
+      $meta: JSON.stringify(data.metadata || {}),
+      $now: now
+    });
 
     if (data.prev_msg_id) {
-      this.db.prepare('UPDATE messages SET next_msg_id = ? WHERE id = ?').run(id, data.prev_msg_id);
+      this.db.run('UPDATE messages SET next_msg_id = $nextId WHERE id = $id', { 
+        $nextId: id, 
+        $id: data.prev_msg_id 
+      });
     }
 
-    this.db.prepare(
-      'UPDATE conversations SET message_count = message_count + 1, total_tokens = total_tokens + ?, updated_at = ? WHERE id = ?'
-    ).run(data.tokens, now, data.conversation_id);
+    this.db.run(
+      'UPDATE conversations SET message_count = message_count + 1, total_tokens = total_tokens + $tokens, updated_at = $now WHERE id = $cid',
+      { $tokens: data.tokens, $now: now, $cid: data.conversation_id }
+    );
 
     return this.getById(id)!;
   }
 
   getById(id: string): Message | null {
-    const row = this.db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    const stmt = this.db.query('SELECT * FROM messages WHERE id = $id');
+    const row = stmt.get({ $id: id }) as Record<string, unknown> | undefined;
     return row ? this.rowToMessage(row) : null;
   }
 
   getByConversation(conversationId: string, limit?: number, offset?: number): Message[] {
-    let query = 'SELECT * FROM messages WHERE conversation_id = ? ORDER BY timestamp ASC';
-    const params: (string | number)[] = [conversationId];
+    let query = 'SELECT * FROM messages WHERE conversation_id = $cid ORDER BY timestamp ASC';
+    const params: Record<string, string | number> = { $cid: conversationId };
     
     if (limit) {
-      query += ' LIMIT ?';
-      params.push(limit);
+      query += ' LIMIT $limit';
+      params.$limit = limit;
       if (offset) {
-        query += ' OFFSET ?';
-        params.push(offset);
+        query += ' OFFSET $offset';
+        params.$offset = offset;
       }
     }
     
-    const rows = this.db.prepare(query).all(...params) as Record<string, unknown>[];
+    const stmt = this.db.query(query);
+    const rows = stmt.all(params) as Record<string, unknown>[];
     return rows.map(row => this.rowToMessage(row));
   }
 
   getRecentMessages(conversationId: string, limit: number = 50): Message[] {
-    const rows = this.db.prepare(`
+    const stmt = this.db.query(`
       SELECT * FROM messages 
-      WHERE conversation_id = ? 
+      WHERE conversation_id = $cid 
       ORDER BY timestamp DESC 
-      LIMIT ?
-    `).all(conversationId, limit) as Record<string, unknown>[];
-    
+      LIMIT $limit
+    `);
+    const rows = stmt.all({ $cid: conversationId, $limit: limit }) as Record<string, unknown>[];
     return rows.reverse().map(row => this.rowToMessage(row));
   }
 
@@ -100,33 +103,33 @@ export class MessageStore {
       'content', 'tokens', 'embedding_model', 'topics', 'entities',
       'sentiment', 'intent', 'importance_score', 'recall_count',
       'last_recalled', 'related_msg_ids', 'personality_signals', 'metadata'
-    ];
+    ] as const;
     
     const setClauses: string[] = [];
-    const values: unknown[] = [];
+    const values: Record<string, string | number | null> = {};
     
     for (const [key, value] of Object.entries(updates)) {
-      if (allowedFields.includes(key)) {
-        setClauses.push(`${key} = ?`);
+      if (allowedFields.includes(key as typeof allowedFields[number])) {
+        setClauses.push(`${key} = $${key}`);
         if (['topics', 'entities', 'related_msg_ids', 'personality_signals', 'metadata'].includes(key)) {
-          values.push(JSON.stringify(value));
+          values[`$${key}`] = JSON.stringify(value);
         } else if (key === 'sentiment' && value) {
-          values.push(JSON.stringify(value));
+          values[`$${key}`] = JSON.stringify(value);
         } else if (key === 'last_recalled' && value instanceof Date) {
-          values.push((value as Date).toISOString());
+          values[`$${key}`] = (value as Date).toISOString();
         } else {
-          values.push(value);
+          values[`$${key}`] = value as string | number | null;
         }
       }
     }
     
     if (setClauses.length === 0) return this.getById(id);
     
-    setClauses.push('updated_at = ?');
-    values.push(new Date().toISOString());
-    values.push(id);
+    setClauses.push('updated_at = $updated_at');
+    values['$updated_at'] = new Date().toISOString();
+    values['$id'] = id;
     
-    this.db.prepare(`UPDATE messages SET ${setClauses.join(', ')} WHERE id = ?`).run(...values);
+    this.db.run(`UPDATE messages SET ${setClauses.join(', ')} WHERE id = $id`, values);
     
     return this.getById(id);
   }
@@ -136,22 +139,29 @@ export class MessageStore {
     if (!msg) return false;
     
     if (msg.prev_msg_id) {
-      this.db.prepare('UPDATE messages SET next_msg_id = ? WHERE id = ?').run(msg.next_msg_id, msg.prev_msg_id);
+      this.db.run('UPDATE messages SET next_msg_id = $nextId WHERE id = $id', { 
+        $nextId: msg.next_msg_id, 
+        $id: msg.prev_msg_id 
+      });
     }
     if (msg.next_msg_id) {
-      this.db.prepare('UPDATE messages SET prev_msg_id = ? WHERE id = ?').run(msg.prev_msg_id, msg.next_msg_id);
+      this.db.run('UPDATE messages SET prev_msg_id = $prevId WHERE id = $id', { 
+        $prevId: msg.prev_msg_id, 
+        $id: msg.next_msg_id 
+      });
     }
     
-    this.db.prepare(
-      'UPDATE conversations SET message_count = message_count - 1, total_tokens = total_tokens - ? WHERE id = ?'
-    ).run(msg.tokens, msg.conversation_id);
+    this.db.run(
+      'UPDATE conversations SET message_count = message_count - 1, total_tokens = total_tokens - $tokens WHERE id = $cid',
+      { $tokens: msg.tokens, $cid: msg.conversation_id }
+    );
     
-    const result = this.db.prepare('DELETE FROM messages WHERE id = ?').run(id);
+    const result = this.db.run('DELETE FROM messages WHERE id = $id', { $id: id });
     return result.changes > 0;
   }
 
   deleteByConversation(conversationId: string): number {
-    const result = this.db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(conversationId);
+    const result = this.db.run('DELETE FROM messages WHERE conversation_id = $cid', { $cid: conversationId });
     return result.changes;
   }
 
@@ -163,20 +173,21 @@ export class MessageStore {
       SELECT m.*, bm25(messages_fts) as relevance_score
       FROM messages m
       JOIN messages_fts ON m.rowid = messages_fts.rowid
-      WHERE messages_fts MATCH ?
+      WHERE messages_fts MATCH $query
     `;
-    const params: (string | number)[] = [escapedQuery];
+    const params: Record<string, string | number> = { $query: escapedQuery };
     
     if (conversationId) {
-      sql += ' AND m.conversation_id = ?';
-      params.push(conversationId);
+      sql += ' AND m.conversation_id = $cid';
+      params.$cid = conversationId;
     }
     
-    sql += ' ORDER BY relevance_score DESC LIMIT ?';
-    params.push(limit);
+    sql += ' ORDER BY relevance_score DESC LIMIT $limit';
+    params.$limit = limit;
     
     try {
-      const rows = this.db.prepare(sql).all(...params) as Record<string, unknown>[];
+      const stmt = this.db.query(sql);
+      const rows = stmt.all(params) as Record<string, unknown>[];
       return rows.map(row => ({
         ...this.rowToMessage(row),
         relevance_score: row.relevance_score as number,
@@ -189,91 +200,102 @@ export class MessageStore {
   }
 
   searchByDateRange(startDate: Date, endDate: Date, limit: number = 100): Message[] {
-    const rows = this.db.prepare(`
+    const stmt = this.db.query(`
       SELECT * FROM messages
-      WHERE timestamp BETWEEN ? AND ?
+      WHERE timestamp BETWEEN $start AND $end
       ORDER BY timestamp ASC
-      LIMIT ?
-    `).all(startDate.toISOString(), endDate.toISOString(), limit) as Record<string, unknown>[];
-    
+      LIMIT $limit
+    `);
+    const rows = stmt.all({ 
+      $start: startDate.toISOString(), 
+      $end: endDate.toISOString(), 
+      $limit: limit 
+    }) as Record<string, unknown>[];
     return rows.map(row => this.rowToMessage(row));
   }
 
   searchByImportance(minImportance: number, limit: number = 100): Message[] {
-    const rows = this.db.prepare(`
+    const stmt = this.db.query(`
       SELECT * FROM messages
-      WHERE importance_score >= ?
+      WHERE importance_score >= $min
       ORDER BY importance_score DESC, timestamp DESC
-      LIMIT ?
-    `).all(minImportance, limit) as Record<string, unknown>[];
-    
+      LIMIT $limit
+    `);
+    const rows = stmt.all({ $min: minImportance, $limit: limit }) as Record<string, unknown>[];
     return rows.map(row => this.rowToMessage(row));
   }
 
   recordRecall(id: string): void {
-    this.db.prepare(`
+    this.db.run(`
       UPDATE messages 
-      SET recall_count = recall_count + 1, last_recalled = ?, updated_at = ?
-      WHERE id = ?
-    `).run(new Date().toISOString(), new Date().toISOString(), id);
+      SET recall_count = recall_count + 1, last_recalled = $now, updated_at = $now
+      WHERE id = $id
+    `, { $now: new Date().toISOString(), $id: id });
   }
 
   updateEmbedding(id: string, embedding: number[], model: string): void {
-    this.db.prepare(`
-      UPDATE messages SET embedding_model = ?, updated_at = ? WHERE id = ?
-    `).run(model, new Date().toISOString(), id);
+    this.db.run('UPDATE messages SET embedding_model = $model, updated_at = $now WHERE id = $id', { 
+      $model: model, 
+      $now: new Date().toISOString(), 
+      $id: id 
+    });
     logger.debug(`Embedding metadata updated for message ${id}`);
   }
 
   getByFilter(filter: MessageFilter): Message[] {
     let sql = 'SELECT * FROM messages WHERE 1=1';
-    const params: unknown[] = [];
+    const params: Record<string, string | number> = {};
     
     if (filter.conversation_id) {
-      sql += ' AND conversation_id = ?';
-      params.push(filter.conversation_id);
+      sql += ' AND conversation_id = $cid';
+      params.$cid = filter.conversation_id;
     }
     
     if (filter.role) {
-      sql += ' AND role = ?';
-      params.push(filter.role);
+      sql += ' AND role = $role';
+      params.$role = filter.role;
     }
     
     if (filter.start_date) {
-      sql += ' AND timestamp >= ?';
-      params.push(filter.start_date.toISOString());
+      sql += ' AND timestamp >= $start';
+      params.$start = filter.start_date.toISOString();
     }
     
     if (filter.end_date) {
-      sql += ' AND timestamp <= ?';
-      params.push(filter.end_date.toISOString());
+      sql += ' AND timestamp <= $end';
+      params.$end = filter.end_date.toISOString();
     }
     
     if (filter.min_importance !== undefined) {
-      sql += ' AND importance_score >= ?';
-      params.push(filter.min_importance);
+      sql += ' AND importance_score >= $min';
+      params.$min = filter.min_importance;
     }
     
     sql += ' ORDER BY timestamp DESC';
     
     if (filter.limit) {
-      sql += ' LIMIT ?';
-      params.push(filter.limit);
+      sql += ' LIMIT $limit';
+      params.$limit = filter.limit;
       if (filter.offset) {
-        sql += ' OFFSET ?';
-        params.push(filter.offset);
+        sql += ' OFFSET $offset';
+        params.$offset = filter.offset;
       }
     }
     
-    const rows = this.db.prepare(sql).all(...params) as Record<string, unknown>[];
+    const stmt = this.db.query(sql);
+    const rows = stmt.all(params) as Record<string, unknown>[];
     return rows.map(row => this.rowToMessage(row));
   }
 
   count(conversationId?: string): number {
     if (conversationId) {
-      return (this.db.prepare('SELECT COUNT(*) as count FROM messages WHERE conversation_id = ?').get(conversationId) as { count: number }).count;
+      const stmt = this.db.query('SELECT COUNT(*) as count FROM messages WHERE conversation_id = $cid');
+      const row = stmt.get({ $cid: conversationId }) as { count: number };
+      return row.count;
     }
-    return (this.db.prepare('SELECT COUNT(*) as count FROM messages').get() as { count: number }).count;
+    const stmt = this.db.query('SELECT COUNT(*) as count FROM messages');
+    const row = stmt.get() as { count: number };
+    return row.count;
   }
 
   private rowToMessage(row: Record<string, unknown>): Message {
