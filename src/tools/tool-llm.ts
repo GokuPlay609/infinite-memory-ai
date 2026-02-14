@@ -32,7 +32,7 @@ export class ToolEnabledLLM {
     this.toolManager = toolManager;
     this.context = context;
     this.apiKey = process.env.GROQ_API_KEY || '';
-    this.model = 'llama-3.3-70b-versatile';
+    this.model = 'moonshotai/kimi-k2-instruct-0905';
   }
 
   setContext(context: Partial<ToolContext>): void {
@@ -129,17 +129,26 @@ export class ToolEnabledLLM {
           });
         }
       }
+
+      // After executing tools, get final response WITHOUT tools
+      const finalResponse = await this.callGroq(currentMessages, [], 'none', temperature, maxTokens);
+      totalTokens += finalResponse.tokensUsed;
+
+      return {
+        content: finalResponse.content,
+        tokensUsed: totalTokens,
+        toolCalls: allToolCalls,
+        finishReason: finalResponse.finishReason,
+        model: finalResponse.model,
+      };
     }
 
-    const finalResponse = await this.callGroq(currentMessages, [], 'none', temperature, maxTokens);
-    totalTokens += finalResponse.tokensUsed;
-
     return {
-      content: finalResponse.content,
+      content: '',
       tokensUsed: totalTokens,
       toolCalls: allToolCalls,
       finishReason: 'tool_limit',
-      model: finalResponse.model,
+      model: this.model,
     };
   }
 

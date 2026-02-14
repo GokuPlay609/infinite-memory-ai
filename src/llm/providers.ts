@@ -46,7 +46,7 @@ export class GroqProvider implements LLMProvider {
     this.client = new Groq({
       apiKey: config.api_key || process.env.GROQ_API_KEY,
     });
-    this.model = config.model || 'llama-3.3-70b-versatile';
+    this.model = config.model || 'moonshotai/kimi-k2-instruct-0905';
     this.maxTokens = config.max_tokens || 4096;
     this.temperature = config.temperature || 0.7;
   }

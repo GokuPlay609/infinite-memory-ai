@@ -12,7 +12,7 @@ async function testToolsSystem() {
   const config: AppConfig = {
     llm: {
       provider: 'groq' as const,
-      model: 'llama-3.3-70b-versatile',
+      model: 'moonshotai/kimi-k2-instruct-0905',
       max_tokens: 100,
       temperature: 0.7,
       system_prompt: '',

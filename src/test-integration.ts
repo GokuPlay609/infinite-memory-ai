@@ -17,7 +17,7 @@ async function testIntegration() {
   const config = {
     llm: {
       provider: 'groq' as const,
-      model: 'llama-3.3-70b-versatile',
+      model: 'moonshotai/kimi-k2-instruct-0905',
       max_tokens: 1024,
       temperature: 0.7,
       system_prompt: 'You are a helpful assistant. Be concise. You have access to memory tools.',

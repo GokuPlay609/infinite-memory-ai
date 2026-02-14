@@ -71,7 +71,7 @@ export interface MemoryStats {
 export const DEFAULT_CONFIG: AppConfig = {
   llm: {
     provider: 'groq',
-    model: 'llama-3.3-70b-versatile',
+    model: 'moonshotai/kimi-k2-instruct-0905',
     max_tokens: 4096,
     temperature: 0.7,
     system_prompt: '',
