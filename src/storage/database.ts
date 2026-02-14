@@ -1,11 +1,11 @@
-import Database from 'better-sqlite3';
+import { Database } from 'bun:sqlite';
 import { join } from 'path';
 import { existsSync, mkdirSync } from 'fs';
 import type { AppConfig } from '../types/config';
 
 const SCHEMA_VERSION = 1;
 
-export function createDatabase(config: AppConfig): Database.Database {
+export function createDatabase(config: AppConfig): Database {
   const dbPath = join(process.cwd(), config.memory.storage_path);
   const dbDir = join(dbPath, '..');
   
@@ -14,22 +14,24 @@ export function createDatabase(config: AppConfig): Database.Database {
   }
   
   const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  db.pragma('synchronous = NORMAL');
+  db.run('PRAGMA journal_mode = WAL');
+  db.run('PRAGMA foreign_keys = ON');
+  db.run('PRAGMA synchronous = NORMAL');
   
   initializeSchema(db);
   
   return db;
 }
 
-function initializeSchema(db: Database.Database): void {
-  db.exec(`
+function initializeSchema(db: Database): void {
+  db.run(`
     CREATE TABLE IF NOT EXISTS schema_version (
       version INTEGER PRIMARY KEY,
       applied_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    
+    )
+  `);
+  
+  db.run(`
     CREATE TABLE IF NOT EXISTS conversations (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL DEFAULT 'Untitled Conversation',
@@ -43,8 +45,10 @@ function initializeSchema(db: Database.Database): void {
       metadata TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    
+    )
+  `);
+  
+  db.run(`
     CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY,
       conversation_id TEXT NOT NULL,
@@ -72,20 +76,24 @@ function initializeSchema(db: Database.Database): void {
       FOREIGN KEY (parent_id) REFERENCES messages(id) ON DELETE SET NULL,
       FOREIGN KEY (prev_msg_id) REFERENCES messages(id) ON DELETE SET NULL,
       FOREIGN KEY (next_msg_id) REFERENCES messages(id) ON DELETE SET NULL
-    );
-    
-    CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id);
-    CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON messages(timestamp);
-    CREATE INDEX IF NOT EXISTS idx_messages_role ON messages(role);
-    CREATE INDEX IF NOT EXISTS idx_messages_importance ON messages(importance_score);
-    
+    )
+  `);
+  
+  db.run(`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON messages(timestamp)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_messages_role ON messages(role)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_messages_importance ON messages(importance_score)`);
+  
+  db.run(`
     CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
       content,
       content='messages',
       content_rowid='rowid',
       tokenize='porter unicode61'
-    );
-    
+    )
+  `);
+  
+  db.run(`
     CREATE TABLE IF NOT EXISTS entities (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -97,17 +105,21 @@ function initializeSchema(db: Database.Database): void {
       attributes TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    
-    CREATE INDEX IF NOT EXISTS idx_entities_name ON entities(name);
-    CREATE INDEX IF NOT EXISTS idx_entities_type ON entities(type);
-    
+    )
+  `);
+  
+  db.run(`CREATE INDEX IF NOT EXISTS idx_entities_name ON entities(name)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_entities_type ON entities(type)`);
+  
+  db.run(`
     CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
       name,
       content='entities',
       content_rowid='rowid'
-    );
-    
+    )
+  `);
+  
+  db.run(`
     CREATE TABLE IF NOT EXISTS relationships (
       id TEXT PRIMARY KEY,
       entity_a TEXT NOT NULL,
@@ -118,11 +130,13 @@ function initializeSchema(db: Database.Database): void {
       established_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (entity_a) REFERENCES entities(id) ON DELETE CASCADE,
       FOREIGN KEY (entity_b) REFERENCES entities(id) ON DELETE CASCADE
-    );
-    
-    CREATE INDEX IF NOT EXISTS idx_relationships_entity_a ON relationships(entity_a);
-    CREATE INDEX IF NOT EXISTS idx_relationships_entity_b ON relationships(entity_b);
-    
+    )
+  `);
+  
+  db.run(`CREATE INDEX IF NOT EXISTS idx_relationships_entity_a ON relationships(entity_a)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_relationships_entity_b ON relationships(entity_b)`);
+  
+  db.run(`
     CREATE TABLE IF NOT EXISTS message_entities (
       id TEXT PRIMARY KEY,
       message_id TEXT NOT NULL,
@@ -132,11 +146,13 @@ function initializeSchema(db: Database.Database): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE,
       FOREIGN KEY (entity_id) REFERENCES entities(id) ON DELETE CASCADE
-    );
-    
-    CREATE INDEX IF NOT EXISTS idx_message_entities_message ON message_entities(message_id);
-    CREATE INDEX IF NOT EXISTS idx_message_entities_entity ON message_entities(entity_id);
-    
+    )
+  `);
+  
+  db.run(`CREATE INDEX IF NOT EXISTS idx_message_entities_message ON message_entities(message_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_message_entities_entity ON message_entities(entity_id)`);
+  
+  db.run(`
     CREATE TABLE IF NOT EXISTS personality_profiles (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL DEFAULT 'default',
@@ -161,8 +177,10 @@ function initializeSchema(db: Database.Database): void {
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       confidence REAL NOT NULL DEFAULT 0.0,
       sample_size INTEGER NOT NULL DEFAULT 0
-    );
-    
+    )
+  `);
+  
+  db.run(`
     CREATE TABLE IF NOT EXISTS triggers (
       id TEXT PRIMARY KEY,
       type TEXT NOT NULL CHECK(type IN ('time', 'event', 'context', 'pattern')),
@@ -175,8 +193,10 @@ function initializeSchema(db: Database.Database): void {
       enabled INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    
+    )
+  `);
+  
+  db.run(`
     CREATE TABLE IF NOT EXISTS proactive_actions (
       id TEXT PRIMARY KEY,
       type TEXT NOT NULL CHECK(type IN ('follow_up', 'reminder', 'suggestion', 'question', 'context_injection', 'task_offer', 'learning_update', 'connection_notice')),
@@ -188,8 +208,10 @@ function initializeSchema(db: Database.Database): void {
       executed_at TEXT,
       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'scheduled', 'executed', 'cancelled')),
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    
+    )
+  `);
+  
+  db.run(`
     CREATE TABLE IF NOT EXISTS conversation_summaries (
       id TEXT PRIMARY KEY,
       conversation_id TEXT NOT NULL,
@@ -199,50 +221,62 @@ function initializeSchema(db: Database.Database): void {
       level INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
-    );
-    
-    CREATE INDEX IF NOT EXISTS idx_summaries_conversation ON conversation_summaries(conversation_id);
+    )
   `);
   
-  const versionRow = db.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1').get() as { version: number } | undefined;
+  db.run(`CREATE INDEX IF NOT EXISTS idx_summaries_conversation ON conversation_summaries(conversation_id)`);
+  
+  const versionRow = db.query('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1').get() as { version: number } | undefined;
   
   if (!versionRow) {
-    db.prepare('INSERT INTO schema_version (version) VALUES (?)').run(SCHEMA_VERSION);
+    db.run('INSERT INTO schema_version (version) VALUES (?)', [SCHEMA_VERSION]);
   }
   
   createFtsTriggers(db);
 }
 
-function createFtsTriggers(db: Database.Database): void {
-  db.exec(`
+function createFtsTriggers(db: Database): void {
+  db.run(`
     CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
       INSERT INTO messages_fts(rowid, content) VALUES (NEW.rowid, NEW.content);
-    END;
-    
+    END
+  `);
+  
+  db.run(`
     CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
       INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', OLD.rowid, OLD.content);
-    END;
-    
+    END
+  `);
+  
+  db.run(`
     CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
       INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', OLD.rowid, OLD.content);
       INSERT INTO messages_fts(rowid, content) VALUES (NEW.rowid, NEW.content);
-    END;
-    
+    END
+  `);
+  
+  db.run(`
     CREATE TRIGGER IF NOT EXISTS entities_ai AFTER INSERT ON entities BEGIN
       INSERT INTO entities_fts(rowid, name) VALUES (NEW.rowid, NEW.name);
-    END;
-    
+    END
+  `);
+  
+  db.run(`
     CREATE TRIGGER IF NOT EXISTS entities_ad AFTER DELETE ON entities BEGIN
       INSERT INTO entities_fts(entities_fts, rowid, name) VALUES('delete', OLD.rowid, OLD.name);
-    END;
-    
+    END
+  `);
+  
+  db.run(`
     CREATE TRIGGER IF NOT EXISTS entities_au AFTER UPDATE ON entities BEGIN
       INSERT INTO entities_fts(entities_fts, rowid, name) VALUES('delete', OLD.rowid, OLD.name);
       INSERT INTO entities_fts(rowid, name) VALUES (NEW.rowid, NEW.name);
-    END;
+    END
   `);
 }
 
-export function closeDatabase(db: Database.Database): void {
+export function closeDatabase(db: Database): void {
   db.close();
 }
+
+export type { Database };

@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import { Database } from 'bun:sqlite';
 import type { AppConfig, MemoryStats } from '../types/config';
 import type { Message, MessageInsert, MessageFilter, MessageSearchResult } from '../types/message';
 import type { Conversation, ConversationInsert, ConversationFilter } from '../types/conversation';
@@ -14,7 +14,7 @@ import { EmbeddingEngine } from '../embedding/embedding-engine';
 import { logger } from '../utils/logger';
 
 export class MemoryManager {
-  private db: Database.Database;
+  private db: Database;
   private messageStore: MessageStore;
   private conversationStore: ConversationStore;
   private entityStore: EntityStore;
@@ -50,7 +50,6 @@ export class MemoryManager {
     logger.info('Memory manager fully initialized');
   }
 
-  // Message operations
   createMessage(data: MessageInsert): Message {
     return this.messageStore.create(data);
   }
@@ -76,7 +75,6 @@ export class MemoryManager {
     return this.messageStore.delete(id);
   }
 
-  // Conversation operations
   createConversation(data?: ConversationInsert): Conversation {
     return this.conversationStore.create(data);
   }
@@ -111,7 +109,6 @@ export class MemoryManager {
     return this.conversationStore.delete(id);
   }
 
-  // Entity operations
   createEntity(data: EntityInsert): Entity {
     return this.entityStore.create(data);
   }
@@ -150,7 +147,6 @@ export class MemoryManager {
     return this.entityStore.createRelationship(entityAId, entityBId, type, strength, context);
   }
 
-  // Embedding operations
   async generateEmbedding(text: string): Promise<{ embedding: number[]; model: string }> {
     const result = await this.embeddingEngine.embed(text);
     return { embedding: result.embedding, model: result.model };
@@ -162,7 +158,6 @@ export class MemoryManager {
     this.messageStore.updateEmbedding(messageId, result.embedding, result.model);
   }
 
-  // Retrieval operations
   async retrieve(options: RetrievalOptions): Promise<RetrievalResult> {
     return this.retriever.retrieve(options);
   }
@@ -180,7 +175,6 @@ export class MemoryManager {
     return this.retriever.findSimilarMessages(messageId, limit);
   }
 
-  // Statistics
   getStats(): MemoryStats {
     const vectorStats = this.vectorStore.getStats();
     
@@ -222,7 +216,6 @@ export class MemoryManager {
     };
   }
 
-  // Import/Export
   async exportData(): Promise<{
     conversations: Conversation[];
     messages: Message[];
@@ -324,7 +317,6 @@ export class MemoryManager {
     };
   }
 
-  // Cleanup
   close(): void {
     this.vectorStore.close();
     this.db.close();
@@ -332,7 +324,7 @@ export class MemoryManager {
   }
 
   vacuum(): void {
-    this.db.pragma('vacuum');
+    this.db.run('VACUUM');
     logger.info('Database vacuumed');
   }
 

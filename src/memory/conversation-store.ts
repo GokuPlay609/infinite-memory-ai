@@ -1,10 +1,10 @@
-import Database from 'better-sqlite3';
+import type { Database } from '../storage/database';
 import type { Conversation, ConversationInsert, ConversationFilter } from '../types/conversation';
 import { generateId } from '../utils/crypto';
 import { logger } from '../utils/logger';
 
 export class ConversationStore {
-  constructor(private db: Database.Database) {}
+  constructor(private db: Database) {}
 
   create(data: ConversationInsert = {}): Conversation {
     const id = data.id || generateId();

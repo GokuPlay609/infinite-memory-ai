@@ -1,10 +1,10 @@
-import Database from 'better-sqlite3';
+import type { Database } from '../storage/database';
 import type { Entity, EntityInsert, EntityFilter, Relationship } from '../types/entity';
 import { generateId } from '../utils/crypto';
 import { logger } from '../utils/logger';
 
 export class EntityStore {
-  constructor(private db: Database.Database) {}
+  constructor(private db: Database) {}
 
   create(data: EntityInsert): Entity {
     const id = data.id || generateId();

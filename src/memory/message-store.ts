@@ -1,10 +1,10 @@
-import Database from 'better-sqlite3';
+import type { Database } from '../storage/database';
 import type { Message, MessageInsert, MessageFilter, MessageSearchResult, SentimentScore, PersonalitySignals, EntityMention } from '../types/message';
 import { generateId } from '../utils/crypto';
 import { logger } from '../utils/logger';
 
 export class MessageStore {
-  constructor(private db: Database.Database) {}
+  constructor(private db: Database) {}
 
   create(data: MessageInsert): Message {
     const id = data.id || generateId();
