@@ -124,27 +124,34 @@ export const PermissionPrompt: React.FC<PermissionPromptProps> = ({ request, onR
 export function createPermissionPrompter(): (request: PermissionRequest) => Promise<PermissionResponse> {
   return (request: PermissionRequest): Promise<PermissionResponse> => {
     return new Promise((resolve) => {
-      console.log('\n' + '═'.repeat(60));
-      console.log(`🔒 Permission Request`);
-      console.log('═'.repeat(60));
-      console.log(`Tool: ${request.tool}`);
-      console.log(`Level: ${request.level}`);
-      console.log(`Permissions: ${request.permissions.join(', ')}`);
-      if (request.resource) {
-        console.log(`Resource: ${request.resource}`);
-      }
-      console.log(`Reason: ${request.reason}`);
-      console.log('─'.repeat(60));
-      console.log('Options:');
-      console.log('  [y] Yes (once)');
-      console.log('  [s] Yes (for this session)');
-      console.log('  [n] No (deny)');
-      console.log('  [a] Always allow for this resource (session)');
-      console.log('─'.repeat(60));
-      console.log('Waiting for input...');
-      
+      const stdout = process.stdout;
       const stdin = process.stdin;
       const wasRaw = stdin.isRaw;
+      
+      const terminalHeight = stdout.rows || 24;
+      const promptLines = 12;
+      
+      stdout.write('\x1b[2J\x1b[H');
+      stdout.write('\x1b[' + (terminalHeight - promptLines) + ';1H');
+      
+      stdout.write('\n' + '═'.repeat(60) + '\n');
+      stdout.write(`🔒 Permission Request (${request.level === 'dangerous' ? '🔴' : request.level === 'moderate' ? '🟡' : '🟢'})\n`);
+      stdout.write('═'.repeat(60) + '\n');
+      stdout.write(`Tool: ${request.tool}\n`);
+      stdout.write(`Level: ${request.level}\n`);
+      stdout.write(`Permissions: ${request.permissions.join(', ')}\n`);
+      if (request.resource) {
+        stdout.write(`Resource: ${request.resource}\n`);
+      }
+      stdout.write('─'.repeat(60) + '\n');
+      stdout.write('Options:\n');
+      stdout.write('  [y] Yes (once)\n');
+      stdout.write('  [s] Yes (for this session)\n');
+      stdout.write('  [a] Always allow for this resource\n');
+      stdout.write('  [n] No (deny)\n');
+      stdout.write('─'.repeat(60) + '\n');
+      stdout.write('👉 Waiting for your input...\n');
+      stdout.write('\x1b[?25h');
       
       if (stdin.isTTY) {
         stdin.setRawMode(true);
@@ -157,6 +164,7 @@ export function createPermissionPrompter(): (request: PermissionRequest) => Prom
           stdin.setRawMode(wasRaw);
         }
         stdin.pause();
+        stdout.write('\x1b[2J\x1b[H');
       };
 
       const handler = (key: string) => {
@@ -166,25 +174,25 @@ export function createPermissionPrompter(): (request: PermissionRequest) => Prom
         switch (key.toLowerCase()) {
           case 'y':
           case ' ':
-            console.log('✓ Allowed (once)\n');
+            stdout.write('✓ Allowed (once)\n');
             resolve({ granted: true, permissions: request.permissions, scope: 'once' });
             break;
           case 's':
-            console.log('✓ Allowed (session)\n');
+            stdout.write('✓ Allowed (session)\n');
             resolve({ granted: true, permissions: request.permissions, scope: 'session' });
             break;
           case 'a':
-            console.log('✓ Always allowed (session)\n');
+            stdout.write('✓ Always allowed (session)\n');
             resolve({ granted: true, permissions: request.permissions, scope: 'session', rememberForSession: true });
             break;
           case 'n':
           case 'q':
           case '\u001b':
-            console.log('✗ Denied\n');
+            stdout.write('✗ Denied\n');
             resolve({ granted: false, permissions: request.permissions, scope: 'once' });
             break;
           default:
-            console.log('Invalid key, denying...\n');
+            stdout.write('Invalid key, denying...\n');
             resolve({ granted: false, permissions: request.permissions, scope: 'once' });
         }
       };
