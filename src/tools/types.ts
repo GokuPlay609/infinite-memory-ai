@@ -68,6 +68,7 @@ export interface ToolCallResult {
   arguments: Record<string, unknown>;
   result: ToolResult;
   executedAt: Date;
+  success: boolean;
 }
 
 export interface ToolProvider {

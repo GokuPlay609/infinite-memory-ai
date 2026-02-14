@@ -240,6 +240,7 @@ export class ToolExecutor {
         },
       },
       executedAt: new Date(),
+      success: result.success,
     };
   }
 
@@ -259,6 +260,7 @@ export class ToolExecutor {
         },
       },
       executedAt: new Date(),
+      success: false,
     };
   }
 

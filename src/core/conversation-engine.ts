@@ -2,6 +2,7 @@ import type { Message, MessageInsert } from '../types/message';
 import type { Conversation } from '../types/conversation';
 import type { ContextWindow, ContextOptions, RetrievalOptions } from '../types/memory';
 import type { AppConfig } from '../types/config';
+import type { ToolCallResult } from '../tools/types';
 import { MessageStore } from '../memory/message-store';
 import { ConversationStore } from '../memory/conversation-store';
 import { EntityStore } from '../memory/entity-store';
@@ -11,6 +12,8 @@ import { EmbeddingEngine } from '../embedding/embedding-engine';
 import { LLMClient, ChatMessage } from '../llm/llm-client';
 import { PersonalityEngine } from '../personality/personality-engine';
 import { ProactiveEngine } from '../proactive/proactive-engine';
+import { ToolManager } from '../tools/manager';
+import { ToolEnabledLLM } from '../tools/tool-llm';
 import { countTokens, countMessagesTokens } from '../utils/tokenizer';
 import { generateId } from '../utils/crypto';
 import { logger } from '../utils/logger';
@@ -29,6 +32,7 @@ export interface ConversationResult {
   tokensUsed: number;
   memoriesUsed: string[];
   proactiveAction?: string;
+  toolCalls?: ToolCallResult[];
 }
 
 export class ConversationEngine {
@@ -43,6 +47,8 @@ export class ConversationEngine {
   private proactiveEngine: ProactiveEngine;
   private config: AppConfig;
   private currentConversation: Conversation | null = null;
+  private toolManager?: ToolManager;
+  private toolEnabledLLM?: ToolEnabledLLM;
 
   constructor(
     messageStore: MessageStore,
@@ -66,6 +72,11 @@ export class ConversationEngine {
     this.personalityEngine = personalityEngine;
     this.proactiveEngine = proactiveEngine;
     this.config = config;
+  }
+
+  setToolManager(toolManager: ToolManager): void {
+    this.toolManager = toolManager;
+    this.toolEnabledLLM = new ToolEnabledLLM(toolManager);
   }
 
   async startConversation(title?: string): Promise<Conversation> {
@@ -138,8 +149,43 @@ export class ConversationEngine {
     
     let response: string;
     let tokensUsed: number;
+    let toolCalls: ToolCallResult[] = [];
 
-    if (options.stream && options.onChunk) {
+    if (this.toolEnabledLLM && this.toolManager?.hasTools()) {
+      const toolContext = {
+        conversationId: conversation.id,
+        memoryManager: this.toolManager['memoryManager'],
+      };
+      this.toolEnabledLLM.setContext(toolContext);
+      
+      if (options.stream && options.onChunk) {
+        const toolResult = await this.toolEnabledLLM.completeWithTools(messages, {
+          enableTools: true,
+          toolChoice: 'auto',
+        });
+        response = toolResult.content;
+        tokensUsed = toolResult.tokensUsed;
+        toolCalls = toolResult.toolCalls;
+        
+        options.onChunk(response);
+      } else {
+        const toolResult = await this.toolEnabledLLM.completeWithTools(messages, {
+          enableTools: true,
+          toolChoice: 'auto',
+        });
+        response = toolResult.content;
+        tokensUsed = toolResult.tokensUsed;
+        toolCalls = toolResult.toolCalls;
+      }
+      
+      if (toolCalls.length > 0) {
+        events.emit('tools:executed', {
+          conversationId: conversation.id,
+          toolCount: toolCalls.length,
+          tools: toolCalls.map(t => t.name),
+        });
+      }
+    } else if (options.stream && options.onChunk) {
       const result = await this.llmClient.stream(messages, (chunk) => {
         if (!chunk.done) {
           options.onChunk!(chunk.content);
@@ -189,6 +235,7 @@ export class ConversationEngine {
       tokensUsed: tokensUsed + userTokenCount + assistantTokenCount,
       memoriesUsed: context.retrieved_memories.map(m => m.id),
       proactiveAction: proactiveMessage,
+      toolCalls,
     };
   }
 

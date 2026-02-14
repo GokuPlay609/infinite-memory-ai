@@ -85,12 +85,14 @@ export class MemoryToolsProvider implements ToolProvider {
             minimum: 0,
             maximum: 1,
           }),
-          topics: createObjectSchema(
-            'Topics associated with this memory',
-            {
-              items: createStringSchema('A topic tag'),
-            }
-          ),
+          topics: {
+            type: 'array',
+            description: 'Topics associated with this memory',
+            items: {
+              type: 'string',
+              description: 'A topic tag',
+            },
+          },
         },
         ['content']
       ),
